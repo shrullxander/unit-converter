@@ -1,7 +1,7 @@
 # unit-converter
 
-Offline command-line unit converter for length, weight, volume, temperature,
-and time. Python 3.10+, standard library only, no network access, no
+Offline command-line unit converter for length, area, weight, volume, temperature,
+time, and speed. Python 3.10+, standard library only, no network access, no
 dependencies to install.
 
 ## Usage
@@ -25,7 +25,7 @@ $ python convert.py -40 C F
 -40 C = -40 F
 
 $ python convert.py 2.5 kg lb
-2.5 kg = 5.511557 lb
+2.5 kg = 5.511556555 lb
 
 $ python convert.py 1 gal l
 1 gal = 3.785412 l
@@ -33,19 +33,46 @@ $ python convert.py 1 gal l
 $ python convert.py 2 h min
 2 h = 120 min
 
+$ python convert.py 1 ha m2
+1 ha = 10000 m2
+
+$ python convert.py 1 acre m2
+1 acre = 4046.856422 m2
+
+$ python convert.py 1 sqmi km2
+1 sqmi = 2.58998811 km2
+
+$ python convert.py 100 km/h m/s
+100 km/h = 27.77777778 m/s
+
+$ python convert.py 100 km/h mph
+100 km/h = 62.13711922 mph
+
+$ python convert.py 60 mph kn
+60 mph = 52.13857451 kn
+
 $ python convert.py --list-units
 length: mm, cm, m, km, in, ft, yd, mi
+area: cm2, m2, km2, ha, acre, sqft, sqmi
 weight: mg, g, kg, t, oz, lb
 volume: ml, l, tsp, tbsp, cup, pt, qt, gal, floz
 time: s, sec, min, h, day, week
+speed: m/s, km/h, mph, kn, ft/s
 temperature: c, f, k
+
+$ python convert.py --list-units area
+area: cm2, m2, km2, ha, acre, sqft, sqmi
+
+$ python convert.py --list-units speed
+speed: m/s, km/h, mph, kn, ft/s
 
 $ python convert.py --list-units temperature
 temperature: c, f, k
 ```
 
 Units are case-insensitive, and common full names work too
-(`kilometers`, `pounds`, `celsius`, `fahrenheit`, `kelvin`, ...).
+(`kilometers`, `pounds`, `hectares`, `square feet`, `miles per hour`,
+`knots`, `celsius`, `fahrenheit`, `kelvin`, ...).
 Errors exit with code 2 and a one-line message on stderr:
 
 ```bash
@@ -61,17 +88,24 @@ error: unknown unit: 'parsec'
 | Category    | Units (base unit in bold) |
 | ----------- | ------------------------- |
 | Length      | mm, cm, **m**, km, in, ft, yd, mi |
+| Area        | cm2, **m2**, km2, ha, acre, sqft, sqmi |
 | Weight      | mg, g, **kg**, t, oz, lb |
 | Volume      | ml, **l**, tsp, tbsp, cup, pt, qt, gal, floz |
 | Temperature | **c**, f, k |
 | Time        | **s**, min, h, day, week |
+| Speed       | **m/s**, km/h, mph, kn, ft/s |
 
 Reference factors (exact where the definition is exact):
 
 - 1 mi = 1609.344 m, 1 ft = 0.3048 m, 1 in = 0.0254 m (exact, international yard)
+- 1 ha = 10,000 m2, 1 acre = 4046.8564224 m2 (exact, international acre),
+  1 sqft = 0.09290304 m2 and 1 sqmi = 2589988.110336 m2 (exact, from the
+  international foot/mile above)
 - 1 lb = 0.45359237 kg, 1 oz = 0.028349523125 kg (exact, avoirdupois)
 - 1 gal (US) = 3.785411784 l, 1 qt = 0.946352946 l, 1 cup = 0.2365882365 l (exact, US customary)
 - Temperature: °F = °C × 9/5 + 32; K = °C + 273.15
+- 1 mph = 0.44704 m/s, 1 km/h = 1000/3600 m/s, 1 knot = 1852/3600 m/s
+  (exact, from the international mile/foot and the nautical mile above)
 
 ## Honest limits
 
@@ -90,9 +124,7 @@ Reference factors (exact where the definition is exact):
   metrology.
 - **Temperature below absolute zero is rejected** (e.g. `-300 C`),
   because it is physically impossible.
-- **No currency, no area, no speed, no pressure.** Only the five
-  categories above. Area can be approximated by converting lengths
-  yourself (e.g. convert each side to metres, then multiply).
+- **No currency, no pressure.** Only the seven categories above.
 - **Offline by design.** Nothing is fetched, logged, or sent anywhere.
 
 ## License

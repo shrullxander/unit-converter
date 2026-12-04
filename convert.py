@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""unit-converter: offline CLI for length, weight, volume, temperature, time.
+"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed.
 
 Usage:
     python convert.py <value> <from_unit> <to_unit>
@@ -8,21 +8,29 @@ Usage:
 
 Examples:
     python convert.py 1 km mi        -> 1 km = 0.621371 mi
+    python convert.py 1 ha m2        -> 1 ha = 10000 m2
     python convert.py 0 C F          -> 0 C = 32 F
-    python convert.py --list-units temperature
+    python convert.py --list-units area
+    python convert.py 100 km/h m/s   -> 100 km/h = 27.77777778 m/s
 
 Python 3.10+, standard library only, no network access.
 """
 
 import argparse
+import math
 import sys
 
 # Base-unit factors: value in unit * factor = value in base unit.
-# Base units: metre, kilogram, litre, second.
+# Base units: metre, square metre, kilogram, litre, second, metre/second.
 UNITS = {
     "length": {
         "mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0,
         "in": 0.0254, "ft": 0.3048, "yd": 0.9144, "mi": 1609.344,
+    },
+    "area": {
+        "cm2": 0.0001, "m2": 1.0, "km2": 1000000.0,
+        "ha": 10000.0, "acre": 4046.8564224,
+        "sqft": 0.09290304, "sqmi": 2589988.110336,
     },
     "weight": {
         "mg": 1e-6, "g": 0.001, "kg": 1.0, "t": 1000.0,
@@ -37,6 +45,13 @@ UNITS = {
     "time": {
         "s": 1.0, "sec": 1.0, "min": 60.0, "h": 3600.0,
         "day": 86400.0, "week": 604800.0,
+    },
+    # Speed factors are exact: 1 km/h = 1000/3600 m/s, 1 mph = 1609.344/3600
+    # m/s (international mile), 1 knot = 1852/3600 m/s (nautical mile per hour),
+    # 1 ft/s = 0.3048 m/s (international foot).
+    "speed": {
+        "m/s": 1.0, "km/h": 1000.0 / 3600.0, "mph": 1609.344 / 3600.0,
+        "kn": 1852.0 / 3600.0, "ft/s": 0.3048,
     },
 }
 
@@ -59,6 +74,17 @@ ALIASES = {
     "kilometre": "km", "kilometres": "km", "inch": "in", "inches": "in",
     "foot": "ft", "feet": "ft", "yard": "yd", "yards": "yd",
     "mile": "mi", "miles": "mi",
+    # area (normalise() strips spaces, so keys are spaceless)
+    "squarecentimeter": "cm2", "squarecentimeters": "cm2",
+    "squarecentimetre": "cm2", "squarecentimetres": "cm2",
+    "squaremeter": "m2", "squaremeters": "m2",
+    "squaremetre": "m2", "squaremetres": "m2",
+    "squarekilometer": "km2", "squarekilometers": "km2",
+    "squarekilometre": "km2", "squarekilometres": "km2",
+    "hectare": "ha", "hectares": "ha", "acres": "acre",
+    "squarefoot": "sqft", "squarefeet": "sqft",
+    "ft2": "sqft", "squaremile": "sqmi", "squaremiles": "sqmi",
+    "mi2": "sqmi",
     # weight
     "milligram": "mg", "milligrams": "mg", "gram": "g", "grams": "g",
     "kilogram": "kg", "kilograms": "kg", "tonne": "t", "tonnes": "t",
@@ -76,6 +102,14 @@ ALIASES = {
     "second": "s", "seconds": "s", "secs": "s", "minute": "min",
     "minutes": "min", "mins": "min", "hour": "h", "hours": "h",
     "hr": "h", "hrs": "h", "days": "day", "weeks": "week",
+    # speed (normalise() strips spaces, so keys are spaceless)
+    "kph": "km/h", "kmh": "km/h", "kmph": "km/h",
+    "kilometerperhour": "km/h", "kilometersperhour": "km/h",
+    "kilometreperhour": "km/h", "kilometresperhour": "km/h",
+    "milesperhour": "mph", "mileperhour": "mph",
+    "knot": "kn", "knots": "kn",
+    "meterspersecond": "m/s", "metrespersecond": "m/s", "mps": "m/s",
+    "feetpersecond": "ft/s", "footpersecond": "ft/s", "fps": "ft/s",
 }
 
 
@@ -119,8 +153,11 @@ def convert(value: float, from_unit: str, to_unit: str) -> float:
     """Convert value from from_unit to to_unit.
 
     Raises ValueError with a human-readable message for unknown units,
-    incompatible categories, or physically impossible temperatures.
+    incompatible categories, non-finite values, physically impossible
+    temperatures, or a result too large to represent (overflow).
     """
+    if not math.isfinite(value):
+        raise ValueError(f"invalid value: {value} is not a finite number")
     src = normalise(from_unit)
     dst = normalise(to_unit)
 
@@ -142,10 +179,25 @@ def convert(value: float, from_unit: str, to_unit: str) -> float:
                 f"temperature {format_number(value)} {from_unit} "
                 "is below absolute zero"
             )
-        return from_kelvin(kelvin, dst)
+        return _finite(from_kelvin(kelvin, dst), value, from_unit, to_unit)
 
     base = value * UNITS[cat_src][src]
-    return base / UNITS[cat_src][dst]
+    return _finite(base / UNITS[cat_src][dst], value, from_unit, to_unit)
+
+
+def _finite(result: float, value: float, from_unit: str, to_unit: str) -> float:
+    """Reject a conversion whose result overflowed to infinity.
+
+    The input is already checked for finiteness, but a finite input can
+    still overflow: e.g. 1e308 km in mm, or 1e308 C in F. Printing "inf"
+    as a result with exit code 0 is wrong, so fail loudly instead.
+    """
+    if not math.isfinite(result):
+        raise ValueError(
+            f"result of converting {format_number(value)} {from_unit} to "
+            f"{to_unit} is too large to represent"
+        )
+    return result
 
 
 def format_number(value: float) -> str:
@@ -177,8 +229,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="convert.py",
         description=(
-            "Offline unit converter for length, weight, volume, "
-            "temperature and time."
+            "Offline unit converter for length, area, weight, volume, "
+            "temperature, time and speed."
         ),
     )
     parser.add_argument("value", nargs="?", type=float,
@@ -190,7 +242,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--list-units", nargs="?", const="__all__",
                         default=None, metavar="CATEGORY",
                         help="list units, optionally for one category "
-                             "(length, weight, volume, temperature, time)")
+                             "(length, area, weight, volume, temperature, time, speed)")
     return parser
 
 
