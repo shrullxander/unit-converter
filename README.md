@@ -1,7 +1,7 @@
 # unit-converter
 
 Offline command-line unit converter for length, area, weight, volume, temperature,
-time, and speed. Python 3.10+, standard library only, no network access, no
+time, speed, and data. Python 3.10+, standard library only, no network access, no
 dependencies to install.
 
 ## Usage
@@ -51,6 +51,15 @@ $ python convert.py 100 km/h mph
 $ python convert.py 60 mph kn
 60 mph = 52.13857451 kn
 
+$ python convert.py 1 KiB B
+1 KiB = 1024 B
+
+$ python convert.py 1 MB KB
+1 MB = 1000 KB
+
+$ python convert.py 1 MB MiB
+1 MB = 0.9536743164 MiB
+
 $ python convert.py --list-units
 length: mm, cm, m, km, in, ft, yd, mi
 area: cm2, m2, km2, ha, acre, sqft, sqmi
@@ -58,6 +67,7 @@ weight: mg, g, kg, t, oz, lb
 volume: ml, l, tsp, tbsp, cup, pt, qt, gal, floz
 time: s, sec, min, h, day, week
 speed: m/s, km/h, mph, kn, ft/s
+data: b, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib
 temperature: c, f, k
 
 $ python convert.py --list-units area
@@ -66,13 +76,19 @@ area: cm2, m2, km2, ha, acre, sqft, sqmi
 $ python convert.py --list-units speed
 speed: m/s, km/h, mph, kn, ft/s
 
+$ python convert.py --list-units data
+data: b, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib
+
 $ python convert.py --list-units temperature
 temperature: c, f, k
 ```
 
 Units are case-insensitive, and common full names work too
 (`kilometers`, `pounds`, `hectares`, `square feet`, `miles per hour`,
-`knots`, `celsius`, `fahrenheit`, `kelvin`, ...).
+`knots`, `celsius`, `fahrenheit`, `kelvin`, `kilobytes`, `kibibytes`, ...).
+Data units come in two families: decimal KB/MB/GB/... are powers of 1000,
+binary KiB/MiB/GiB/... are powers of 1024 — so `1 KB = 1000 B` but
+`1 KiB = 1024 B`, and the two convert between each other like any other pair.
 Errors exit with code 2 and a one-line message on stderr:
 
 ```bash
@@ -94,6 +110,7 @@ error: unknown unit: 'parsec'
 | Temperature | **c**, f, k |
 | Time        | **s**, min, h, day, week |
 | Speed       | **m/s**, km/h, mph, kn, ft/s |
+| Data        | **b**, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib |
 
 Reference factors (exact where the definition is exact):
 
@@ -106,6 +123,8 @@ Reference factors (exact where the definition is exact):
 - Temperature: °F = °C × 9/5 + 32; K = °C + 273.15
 - 1 mph = 0.44704 m/s, 1 km/h = 1000/3600 m/s, 1 knot = 1852/3600 m/s
   (exact, from the international mile/foot and the nautical mile above)
+- Data: decimal KB = 1000 B, MB = 1000² B, ...; binary KiB = 1024 B,
+  MiB = 1024² B, ... (exact). There are no bit units — only bytes.
 
 ## Honest limits
 
@@ -123,8 +142,10 @@ Reference factors (exact where the definition is exact):
   significant-digit float error — fine for everyday use, not for
   metrology.
 - **Temperature below absolute zero is rejected** (e.g. `-300 C`),
-  because it is physically impossible.
-- **No currency, no pressure.** Only the seven categories above.
+  because it is physically impossible. The same applies to negative
+  values in every other category: a negative length, weight, or data
+  size is rejected too — only temperatures can be negative.
+- **No currency, no pressure.** Only the eight categories above.
 - **Offline by design.** Nothing is fetched, logged, or sent anywhere.
 
 ## License

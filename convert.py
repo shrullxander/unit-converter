@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed.
+"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data.
 
 Usage:
     python convert.py <value> <from_unit> <to_unit>
@@ -12,6 +12,12 @@ Examples:
     python convert.py 0 C F          -> 0 C = 32 F
     python convert.py --list-units area
     python convert.py 100 km/h m/s   -> 100 km/h = 27.77777778 m/s
+    python convert.py 1 KiB B        -> 1 KiB = 1024 B
+    python convert.py 1 MB KB        -> 1 MB = 1000 KB
+
+Data units come in two families that must not be mixed up: decimal
+(SI) KB/MB/GB/... are powers of 1000, binary (IEC) KiB/MiB/GiB/...
+are powers of 1024. 1 KB = 1000 B but 1 KiB = 1024 B.
 
 Python 3.10+, standard library only, no network access.
 """
@@ -21,7 +27,8 @@ import math
 import sys
 
 # Base-unit factors: value in unit * factor = value in base unit.
-# Base units: metre, square metre, kilogram, litre, second, metre/second.
+# Base units: metre, square metre, kilogram, litre, second, metre/second,
+# byte.
 UNITS = {
     "length": {
         "mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0,
@@ -52,6 +59,18 @@ UNITS = {
     "speed": {
         "m/s": 1.0, "km/h": 1000.0 / 3600.0, "mph": 1609.344 / 3600.0,
         "kn": 1852.0 / 3600.0, "ft/s": 0.3048,
+    },
+    # Data: decimal (SI) units are powers of 1000, binary (IEC) units
+    # powers of 1024. KB (1000 B) and KiB (1024 B) are different units
+    # and convert between each other exactly like any other pair here.
+    # (Keys are lowercase because normalise() lower-cases input, so
+    # "KB", "kb", "Kb" and "KiB", "kib" all land on these.)
+    "data": {
+        "b": 1.0,
+        "kb": 1000.0, "mb": 1000.0 ** 2, "gb": 1000.0 ** 3,
+        "tb": 1000.0 ** 4, "pb": 1000.0 ** 5, "eb": 1000.0 ** 6,
+        "kib": 1024.0, "mib": 1024.0 ** 2, "gib": 1024.0 ** 3,
+        "tib": 1024.0 ** 4, "pib": 1024.0 ** 5, "eib": 1024.0 ** 6,
     },
 }
 
@@ -110,6 +129,20 @@ ALIASES = {
     "knot": "kn", "knots": "kn",
     "meterspersecond": "m/s", "metrespersecond": "m/s", "mps": "m/s",
     "feetpersecond": "ft/s", "footpersecond": "ft/s", "fps": "ft/s",
+    # data (normalise() lower-cases, so "KB" and "KiB" land here too)
+    "byte": "b", "bytes": "b",
+    "kilobyte": "kb", "kilobytes": "kb",
+    "megabyte": "mb", "megabytes": "mb",
+    "gigabyte": "gb", "gigabytes": "gb",
+    "terabyte": "tb", "terabytes": "tb",
+    "petabyte": "pb", "petabytes": "pb",
+    "exabyte": "eb", "exabytes": "eb",
+    "kibibyte": "kib", "kibibytes": "kib",
+    "mebibyte": "mib", "mebibytes": "mib",
+    "gibibyte": "gib", "gibibytes": "gib",
+    "tebibyte": "tib", "tebibytes": "tib",
+    "pebibyte": "pib", "pebibytes": "pib",
+    "exbibyte": "eib", "exbibytes": "eib",
 }
 
 
@@ -153,8 +186,9 @@ def convert(value: float, from_unit: str, to_unit: str) -> float:
     """Convert value from from_unit to to_unit.
 
     Raises ValueError with a human-readable message for unknown units,
-    incompatible categories, non-finite values, physically impossible
-    temperatures, or a result too large to represent (overflow).
+    incompatible categories, non-finite values, negative values outside
+    temperature, physically impossible temperatures, or a result too
+    large to represent (overflow).
     """
     if not math.isfinite(value):
         raise ValueError(f"invalid value: {value} is not a finite number")
@@ -170,6 +204,16 @@ def convert(value: float, from_unit: str, to_unit: str) -> float:
     if cat_src != cat_dst:
         raise ValueError(
             f"cannot convert {cat_src} ({from_unit}) to {cat_dst} ({to_unit})"
+        )
+
+    # Only temperatures can be negative: a negative length, weight,
+    # area, volume, time, speed, or data size is physically meaningless,
+    # the same way a temperature below absolute zero is (checked below).
+    # Zero is fine everywhere.
+    if cat_src != "temperature" and value < 0:
+        raise ValueError(
+            f"invalid value: {format_number(value)} {from_unit} is negative "
+            f"— {cat_src} cannot be below zero"
         )
 
     if cat_src == "temperature":
@@ -230,7 +274,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="convert.py",
         description=(
             "Offline unit converter for length, area, weight, volume, "
-            "temperature, time and speed."
+            "temperature, time, speed and data."
         ),
     )
     parser.add_argument("value", nargs="?", type=float,
@@ -242,7 +286,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--list-units", nargs="?", const="__all__",
                         default=None, metavar="CATEGORY",
                         help="list units, optionally for one category "
-                             "(length, area, weight, volume, temperature, time, speed)")
+                             "(length, area, weight, volume, temperature, time, speed, data)")
     return parser
 
 
