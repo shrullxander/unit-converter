@@ -9,7 +9,22 @@ dependencies to install.
 ```bash
 python convert.py <value> <from_unit> <to_unit>
 python convert.py --list-units [category]
+python convert.py --interactive
 python convert.py --help
+```
+
+`--interactive` starts a session: one conversion per line, `list
+[category]` to see the units, `help` for a reminder, `quit` (or Ctrl+D)
+to leave. A bad line prints an error and the session carries on:
+
+```bash
+$ python convert.py --interactive
+Unit converter — type '<value> <from> <to>', 'list [category]', 'help', or 'quit'.
+convert> 1 km mi
+1 km = 0.6213711922 mi
+convert> 1 parsec m
+error: unknown unit: 'parsec'
+convert> quit
 ```
 
 ### Examples

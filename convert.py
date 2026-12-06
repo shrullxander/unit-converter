@@ -4,6 +4,7 @@
 Usage:
     python convert.py <value> <from_unit> <to_unit>
     python convert.py --list-units [category]
+    python convert.py --interactive
     python convert.py --help
 
 Examples:
@@ -269,6 +270,71 @@ def list_units(category: str | None) -> str:
     raise ValueError(f"unknown category: '{category}' (known: {known})")
 
 
+def interactive_loop(in_stream=None, out_stream=None) -> int:
+    """Read-Eval-Print loop: one conversion per line, until quit/EOF.
+
+    Each line is "<value> <from_unit> <to_unit>", exactly like the
+    command-line form. "list [category]" prints the unit list, "help"
+    prints a reminder, "quit"/"exit" (or Ctrl+D / EOF) ends the loop
+    with exit code 0. A bad line prints "error: ..." and the loop
+    carries on — one typo must not kill the session. Ctrl+C ends the
+    loop cleanly with exit code 130 instead of a traceback.
+
+    Streams default to sys.stdin/sys.stdout at call time (so tests can
+    pass StringIO objects instead).
+    """
+    instream = sys.stdin if in_stream is None else in_stream
+    outstream = sys.stdout if out_stream is None else out_stream
+    print("Unit converter — type '<value> <from> <to>', 'list [category]', "
+          "'help', or 'quit'.", file=outstream)
+    while True:
+        try:
+            print("convert> ", end="", flush=True, file=outstream)
+            line = instream.readline()
+        except KeyboardInterrupt:
+            print(file=outstream)
+            return 130
+        if line == "":
+            return 0  # EOF (Ctrl+D)
+        text = line.strip()
+        if not text:
+            continue
+        lowered = text.lower()
+        if lowered in ("quit", "exit"):
+            return 0
+        if lowered == "help":
+            print("Enter a conversion as: <value> <from_unit> <to_unit>",
+                  file=outstream)
+            print("Commands: list [category] — show units; "
+                  "help — this text; quit — exit.", file=outstream)
+            continue
+        if lowered == "list" or lowered.startswith("list "):
+            category = text[4:].strip() or None
+            try:
+                print(list_units(category), file=outstream)
+            except ValueError as exc:
+                print(f"error: {exc}", file=outstream)
+            continue
+        parts = text.split()
+        if len(parts) != 3:
+            print("error: expected: <value> <from_unit> <to_unit> "
+                  "(or 'help', 'list', 'quit')", file=outstream)
+            continue
+        try:
+            value = float(parts[0])
+        except ValueError:
+            print(f"error: invalid value: {parts[0]!r} is not a number",
+                  file=outstream)
+            continue
+        try:
+            result = convert(value, parts[1], parts[2])
+        except ValueError as exc:
+            print(f"error: {exc}", file=outstream)
+            continue
+        print(f"{format_number(value)} {parts[1]} = "
+              f"{format_number(result)} {parts[2]}", file=outstream)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="convert.py",
@@ -287,6 +353,9 @@ def build_parser() -> argparse.ArgumentParser:
                         default=None, metavar="CATEGORY",
                         help="list units, optionally for one category "
                              "(length, area, weight, volume, temperature, time, speed, data)")
+    parser.add_argument("--interactive", action="store_true",
+                        help="start an interactive session: one conversion "
+                             "per line ('list', 'help', 'quit')")
     return parser
 
 
@@ -294,7 +363,26 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    if args.interactive:
+        # --interactive is a mode of its own: combining it with a
+        # conversion or --list-units used to silently ignore the other
+        # arguments and just start the REPL, which hid typos.
+        if (args.value is not None or args.from_unit is not None
+                or args.to_unit is not None or args.list_units is not None):
+            print("error: --interactive cannot be combined with a "
+                  "conversion or --list-units", file=sys.stderr)
+            return 2
+        return interactive_loop()
+
     if args.list_units is not None:
+        # Same silent-ignore bug the other way round: "convert.py 1 km
+        # mi --list-units" used to print the unit list, exit 0, and drop
+        # the conversion without a word.
+        if (args.value is not None or args.from_unit is not None
+                or args.to_unit is not None):
+            print("error: --list-units cannot be combined with a "
+                  "conversion", file=sys.stderr)
+            return 2
         try:
             print(list_units(args.list_units))
         except ValueError as exc:

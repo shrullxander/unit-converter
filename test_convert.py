@@ -9,10 +9,16 @@ non-temperature categories, and the error paths (unknown unit,
 cross-category, overflow, below absolute zero).
 """
 
+import contextlib
+import io
 import math
+import sys
 import unittest
+from unittest import mock
 
-from convert import convert, find_category, format_number, list_units, main
+from convert import (
+    convert, find_category, format_number, interactive_loop, list_units, main,
+)
 
 
 class DataUnitsTest(unittest.TestCase):
@@ -134,6 +140,62 @@ class RegressionTest(unittest.TestCase):
         self.assertEqual(format_number(0), "0")
         self.assertEqual(format_number(10000), "10000")
         self.assertEqual(format_number(0.621371192237334), "0.6213711922")
+
+
+class InteractiveTest(unittest.TestCase):
+    def run_repl(self, text: str) -> tuple[int, str]:
+        out = io.StringIO()
+        code = interactive_loop(io.StringIO(text), out)
+        return code, out.getvalue()
+
+    def test_conversions_then_quit(self):
+        code, out = self.run_repl("1 km mi\n0 C F\nquit\n")
+        self.assertEqual(code, 0)
+        self.assertIn("1 km = 0.6213711922 mi", out)
+        self.assertIn("0 C = 32 F", out)
+
+    def test_eof_exits_cleanly_without_quit(self):
+        code, out = self.run_repl("1 KiB B\n")
+        self.assertEqual(code, 0)
+        self.assertIn("1 KiB = 1024 B", out)
+
+    def test_bad_lines_do_not_kill_the_session(self):
+        code, out = self.run_repl(
+            "1 parsec m\n-5 km mi\nhello\n1 MB KB\nquit\n")
+        self.assertEqual(code, 0)
+        self.assertIn("error: unknown unit: 'parsec'", out)
+        self.assertIn("error: invalid value: -5 km is negative", out)
+        self.assertIn("error: expected: <value> <from_unit> <to_unit>", out)
+        self.assertIn("1 MB = 1000 KB", out)
+
+    def test_list_and_help_commands(self):
+        code, out = self.run_repl("list data\nhelp\nquit\n")
+        self.assertEqual(code, 0)
+        self.assertIn("data: b, kb, mb", out)
+        self.assertIn("Enter a conversion as:", out)
+
+    def test_list_unknown_category_is_an_error_not_a_crash(self):
+        code, out = self.run_repl("list bogus\nquit\n")
+        self.assertEqual(code, 0)
+        self.assertIn("error: unknown category", out)
+
+    def test_main_interactive_reads_stdin(self):
+        with mock.patch.object(sys, "stdin",
+                               io.StringIO("1 km mi\nquit\n")):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = main(["--interactive"])
+        self.assertEqual(code, 0)
+        self.assertIn("1 km = 0.6213711922 mi", buf.getvalue())
+
+    def test_interactive_and_list_units_reject_a_conversion(self):
+        # Combining a mode flag with conversion arguments used to
+        # silently ignore the conversion and exit 0.
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["--interactive", "1", "km", "mi"]), 2)
+            self.assertEqual(main(["1", "km", "mi", "--list-units"]), 2)
+            self.assertEqual(
+                main(["--list-units", "data", "1", "km", "mi"]), 2)
 
 
 if __name__ == "__main__":
