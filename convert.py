@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data.
+"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure.
 
 Usage:
     python convert.py <value> <from_unit> <to_unit>
@@ -15,6 +15,7 @@ Examples:
     python convert.py 100 km/h m/s   -> 100 km/h = 27.77777778 m/s
     python convert.py 1 KiB B        -> 1 KiB = 1024 B
     python convert.py 1 MB KB        -> 1 MB = 1000 KB
+    python convert.py 1 atm kPa      -> 1 atm = 101.325 kPa
 
 Data units come in two families that must not be mixed up: decimal
 (SI) KB/MB/GB/... are powers of 1000, binary (IEC) KiB/MiB/GiB/...
@@ -29,7 +30,7 @@ import sys
 
 # Base-unit factors: value in unit * factor = value in base unit.
 # Base units: metre, square metre, kilogram, litre, second, metre/second,
-# byte.
+# byte, pascal.
 UNITS = {
     "length": {
         "mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0,
@@ -72,6 +73,18 @@ UNITS = {
         "tb": 1000.0 ** 4, "pb": 1000.0 ** 5, "eb": 1000.0 ** 6,
         "kib": 1024.0, "mib": 1024.0 ** 2, "gib": 1024.0 ** 3,
         "tib": 1024.0 ** 4, "pib": 1024.0 ** 5, "eib": 1024.0 ** 6,
+    },
+    # Pressure, base pascal. 1 bar = 100,000 Pa and 1 atm = 101,325 Pa
+    # exactly; 1 psi = 6,894.757293168 Pa exactly (1 lbf/in^2).
+    # mmHg and torr are NOT identical: 1 mmHg is the conventional
+    # 133.322387415 Pa (mercury column), while 1 torr is defined as
+    # exactly 1/760 atm = 133.322368421... Pa. They differ by about
+    # 1.4e-7 relative, so they are kept as separate units here.
+    "pressure": {
+        "pa": 1.0, "kpa": 1000.0, "mpa": 1000000.0,
+        "bar": 100000.0, "mbar": 100.0, "hpa": 100.0,
+        "atm": 101325.0, "psi": 6894.757293168,
+        "mmhg": 133.322387415, "torr": 101325.0 / 760.0,
     },
 }
 
@@ -144,6 +157,19 @@ ALIASES = {
     "tebibyte": "tib", "tebibytes": "tib",
     "pebibyte": "pib", "pebibytes": "pib",
     "exbibyte": "eib", "exbibytes": "eib",
+    # pressure (normalise() lower-cases and strips spaces, so keys are
+    # spaceless: "pounds per square inch" lands on "poundspersquareinch")
+    "pascal": "pa", "pascals": "pa",
+    "kilopascal": "kpa", "kilopascals": "kpa",
+    "megapascal": "mpa", "megapascals": "mpa",
+    "bars": "bar",
+    "millibar": "mbar", "millibars": "mbar",
+    "hectopascal": "hpa", "hectopascals": "hpa",
+    "atmosphere": "atm", "atmospheres": "atm",
+    "poundspersquareinch": "psi",
+    "millimeterofmercury": "mmhg", "millimetersofmercury": "mmhg",
+    "millimetreofmercury": "mmhg", "millimetresofmercury": "mmhg",
+    "torrs": "torr",
 }
 
 
@@ -270,6 +296,54 @@ def list_units(category: str | None) -> str:
     raise ValueError(f"unknown category: '{category}' (known: {known})")
 
 
+def parse_repl_conversion(text: str) -> tuple[float, str, str]:
+    """Parse one REPL line "<value> <from...> <to...>" into its parts.
+
+    The command line takes quoted multi-word units ("fl oz", "square
+    foot", "kilometer per hour") as single arguments, but a REPL line
+    has no quoting — so "1 fl oz ml" used to fail with "expected: <value>
+    <from_unit> <to_unit>" even though the CLI form works. The unit
+    words after the value are therefore split greedily: every split
+    point is tried, and the first split where both sides resolve to
+    known units of the same category wins ("1 square foot m2" ->
+    from "square foot", to "m2"). A line with no such split and exactly
+    three tokens ("1 parsec m", "1 m s") is passed through as-is, so
+    convert() still reports the precise error ("unknown unit",
+    "cannot convert ..."). Anything else ("1 km", "hello") raises
+    ValueError with the same message the old code printed.
+    """
+    tokens = text.split()
+    if len(tokens) < 3:
+        raise ValueError(
+            "expected: <value> <from_unit> <to_unit> "
+            "(or 'help', 'list', 'quit')"
+        )
+    try:
+        value = float(tokens[0])
+    except ValueError:
+        raise ValueError(
+            f"invalid value: {tokens[0]!r} is not a number"
+        ) from None
+    rest = tokens[1:]
+    for i in range(1, len(rest)):
+        src = normalise(" ".join(rest[:i]))
+        dst = normalise(" ".join(rest[i:]))
+        cat_src = find_category(src)
+        cat_dst = find_category(dst)
+        if cat_src is not None and cat_src == cat_dst:
+            return value, " ".join(rest[:i]), " ".join(rest[i:])
+    if len(rest) == 2:
+        # No multi-word reading, but a plain "<value> <from> <to>":
+        # hand it to convert() so the error is the precise one
+        # ("unknown unit: 'parsec'", "cannot convert ...") instead of
+        # the generic "expected ..." message.
+        return value, rest[0], rest[1]
+    raise ValueError(
+        "expected: <value> <from_unit> <to_unit> "
+        "(or 'help', 'list', 'quit')"
+    )
+
+
 def interactive_loop(in_stream=None, out_stream=None) -> int:
     """Read-Eval-Print loop: one conversion per line, until quit/EOF.
 
@@ -315,24 +389,18 @@ def interactive_loop(in_stream=None, out_stream=None) -> int:
             except ValueError as exc:
                 print(f"error: {exc}", file=outstream)
             continue
-        parts = text.split()
-        if len(parts) != 3:
-            print("error: expected: <value> <from_unit> <to_unit> "
-                  "(or 'help', 'list', 'quit')", file=outstream)
-            continue
         try:
-            value = float(parts[0])
-        except ValueError:
-            print(f"error: invalid value: {parts[0]!r} is not a number",
-                  file=outstream)
-            continue
-        try:
-            result = convert(value, parts[1], parts[2])
+            value, from_unit, to_unit = parse_repl_conversion(text)
         except ValueError as exc:
             print(f"error: {exc}", file=outstream)
             continue
-        print(f"{format_number(value)} {parts[1]} = "
-              f"{format_number(result)} {parts[2]}", file=outstream)
+        try:
+            result = convert(value, from_unit, to_unit)
+        except ValueError as exc:
+            print(f"error: {exc}", file=outstream)
+            continue
+        print(f"{format_number(value)} {from_unit} = "
+              f"{format_number(result)} {to_unit}", file=outstream)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -340,7 +408,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="convert.py",
         description=(
             "Offline unit converter for length, area, weight, volume, "
-            "temperature, time, speed and data."
+            "temperature, time, speed, data and pressure."
         ),
     )
     parser.add_argument("value", nargs="?", type=float,
@@ -352,7 +420,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--list-units", nargs="?", const="__all__",
                         default=None, metavar="CATEGORY",
                         help="list units, optionally for one category "
-                             "(length, area, weight, volume, temperature, time, speed, data)")
+                             "(length, area, weight, volume, temperature, time, speed, data, pressure)")
     parser.add_argument("--interactive", action="store_true",
                         help="start an interactive session: one conversion "
                              "per line ('list', 'help', 'quit')")

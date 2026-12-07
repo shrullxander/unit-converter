@@ -4,7 +4,8 @@
 Run:  python3 -m unittest test_convert -v
 
 Covers every category (with exact reference values), the data units
-(decimal KB vs binary KiB), the negative-value rejection for
+(decimal KB vs binary KiB), the pressure units (including the
+mmHg/torr distinction), the negative-value rejection for
 non-temperature categories, and the error paths (unknown unit,
 cross-category, overflow, below absolute zero).
 """
@@ -85,11 +86,58 @@ class DataUnitsTest(unittest.TestCase):
         self.assertAlmostEqual(convert(512, "B", "KiB"), 0.5)
 
 
+class PressureTest(unittest.TestCase):
+    def test_reference_conversions(self):
+        # Exact definitions: 1 atm = 101,325 Pa, 1 bar = 100,000 Pa.
+        self.assertEqual(convert(1, "atm", "Pa"), 101325)
+        self.assertEqual(convert(1, "bar", "Pa"), 100000)
+        self.assertEqual(convert(1, "atm", "kPa"), 101.325)
+        self.assertEqual(convert(1, "MPa", "bar"), 10)
+        self.assertEqual(convert(1, "bar", "mbar"), 1000)
+        self.assertEqual(convert(1, "mbar", "hPa"), 1)
+        self.assertAlmostEqual(convert(1, "psi", "kPa"), 6.894757293168)
+        self.assertAlmostEqual(convert(1, "atm", "psi"), 14.69594878, places=7)
+        self.assertAlmostEqual(convert(1, "mmHg", "Pa"), 133.322387415)
+        self.assertAlmostEqual(convert(1, "torr", "Pa"), 101325 / 760)
+
+    def test_mmhg_and_torr_are_not_identical(self):
+        # Conventional mmHg (mercury column) vs torr (exactly 1/760 atm):
+        # they differ by ~1.4e-5 relative, so they are separate units.
+        self.assertNotEqual(convert(1, "mmHg", "Pa"), convert(1, "torr", "Pa"))
+        self.assertAlmostEqual(convert(760, "torr", "atm"), 1)
+        self.assertAlmostEqual(convert(760, "mmHg", "atm"), 1.000000142, places=8)
+
+    def test_pressure_aliases(self):
+        self.assertEqual(convert(1, "pascal", "Pa"), 1)
+        self.assertEqual(convert(1, "pascals", "Pa"), 1)
+        self.assertEqual(convert(1, "kilopascal", "Pa"), 1000)
+        self.assertEqual(convert(1, "atmospheres", "Pa"), 101325)
+        self.assertEqual(convert(1, "millibar", "Pa"), 100)
+        self.assertEqual(convert(1, "hectopascal", "Pa"), 100)
+        self.assertAlmostEqual(
+            convert(1, "pounds per square inch", "kPa"), 6.894757293168)
+        self.assertAlmostEqual(
+            convert(1, "millimeters of mercury", "Pa"), 133.322387415)
+
+    def test_pressure_category(self):
+        self.assertEqual(find_category("psi"), "pressure")
+        self.assertEqual(find_category("atm"), "pressure")
+        self.assertIn("psi", list_units("pressure"))
+        self.assertIn("atm", list_units("pressure"))
+        self.assertIn("pressure:", list_units(None))
+
+    def test_pressure_does_not_convert_to_other_categories(self):
+        with self.assertRaisesRegex(ValueError, "cannot convert pressure"):
+            convert(1, "atm", "m")
+        with self.assertRaisesRegex(ValueError, "cannot convert length"):
+            convert(1, "km", "psi")
+
+
 class NegativeValuesTest(unittest.TestCase):
     def test_negative_non_temperature_rejected(self):
         for args in ((-5, "km", "mi"), (-1, "KB", "B"), (-2.5, "kg", "lb"),
                      (-1, "m2", "cm2"), (-1, "l", "ml"), (-1, "h", "min"),
-                     (-10, "km/h", "m/s")):
+                     (-10, "km/h", "m/s"), (-1, "atm", "kPa")):
             with self.assertRaisesRegex(ValueError, "is negative", msg=str(args)):
                 convert(*args)
 
@@ -178,6 +226,27 @@ class InteractiveTest(unittest.TestCase):
         code, out = self.run_repl("list bogus\nquit\n")
         self.assertEqual(code, 0)
         self.assertIn("error: unknown category", out)
+
+    def test_multi_word_units_work_in_repl(self):
+        # The CLI takes quoted multi-word units ("fl oz", "square foot");
+        # the REPL has no quoting, so it used to reject these lines with
+        # "expected: <value> <from_unit> <to_unit>" instead of converting.
+        code, out = self.run_repl(
+            "1 fl oz ml\n1 square foot m2\n"
+            "1 kilometer per hour m/s\nquit\n")
+        self.assertEqual(code, 0)
+        self.assertIn("1 fl oz = 29.57352956 ml", out)
+        self.assertIn("1 square foot = 0.09290304 m2", out)
+        self.assertIn("1 kilometer per hour = 0.2777777778 m/s", out)
+
+    def test_multi_word_units_still_error_when_ambiguous(self):
+        # "1 m s" is length vs time: no single-category reading, so the
+        # precise cross-category error is reported — and the session
+        # carries on afterwards.
+        code, out = self.run_repl("1 m s\n1 km mi\nquit\n")
+        self.assertEqual(code, 0)
+        self.assertIn("error: cannot convert length (m) to time (s)", out)
+        self.assertIn("1 km = 0.6213711922 mi", out)
 
     def test_main_interactive_reads_stdin(self):
         with mock.patch.object(sys, "stdin",

@@ -1,7 +1,7 @@
 # unit-converter
 
 Offline command-line unit converter for length, area, weight, volume, temperature,
-time, speed, and data. Python 3.10+, standard library only, no network access, no
+time, speed, data, and pressure. Python 3.10+, standard library only, no network access, no
 dependencies to install.
 
 ## Usage
@@ -15,7 +15,9 @@ python convert.py --help
 
 `--interactive` starts a session: one conversion per line, `list
 [category]` to see the units, `help` for a reminder, `quit` (or Ctrl+D)
-to leave. A bad line prints an error and the session carries on:
+to leave. A bad line prints an error and the session carries on.
+Multi-word units work in the REPL too — no quoting needed
+(`1 square foot m2`, `1 fl oz ml`, `1 kilometer per hour m/s`):
 
 ```bash
 $ python convert.py --interactive
@@ -75,6 +77,18 @@ $ python convert.py 1 MB KB
 $ python convert.py 1 MB MiB
 1 MB = 0.9536743164 MiB
 
+$ python convert.py 1 atm kPa
+1 atm = 101.325 kPa
+
+$ python convert.py 1 atm psi
+1 atm = 14.69594878 psi
+
+$ python convert.py 30 psi bar
+30 psi = 2.068427188 bar
+
+$ python convert.py 760 mmHg atm
+760 mmHg = 1.000000142 atm
+
 $ python convert.py --list-units
 length: mm, cm, m, km, in, ft, yd, mi
 area: cm2, m2, km2, ha, acre, sqft, sqmi
@@ -83,6 +97,7 @@ volume: ml, l, tsp, tbsp, cup, pt, qt, gal, floz
 time: s, sec, min, h, day, week
 speed: m/s, km/h, mph, kn, ft/s
 data: b, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib
+pressure: pa, kpa, mpa, bar, mbar, hpa, atm, psi, mmhg, torr
 temperature: c, f, k
 
 $ python convert.py --list-units area
@@ -96,11 +111,16 @@ data: b, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib
 
 $ python convert.py --list-units temperature
 temperature: c, f, k
+
+$ python convert.py --list-units pressure
+pressure: pa, kpa, mpa, bar, mbar, hpa, atm, psi, mmhg, torr
 ```
 
 Units are case-insensitive, and common full names work too
 (`kilometers`, `pounds`, `hectares`, `square feet`, `miles per hour`,
-`knots`, `celsius`, `fahrenheit`, `kelvin`, `kilobytes`, `kibibytes`, ...).
+`knots`, `celsius`, `fahrenheit`, `kelvin`, `kilobytes`, `kibibytes`,
+`pascals`, `atmospheres`, `pounds per square inch`,
+`millimeters of mercury`, ...).
 Data units come in two families: decimal KB/MB/GB/... are powers of 1000,
 binary KiB/MiB/GiB/... are powers of 1024 — so `1 KB = 1000 B` but
 `1 KiB = 1024 B`, and the two convert between each other like any other pair.
@@ -126,6 +146,7 @@ error: unknown unit: 'parsec'
 | Time        | **s**, min, h, day, week |
 | Speed       | **m/s**, km/h, mph, kn, ft/s |
 | Data        | **b**, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib |
+| Pressure    | **pa**, kpa, mpa, bar, mbar, hpa, atm, psi, mmhg, torr |
 
 Reference factors (exact where the definition is exact):
 
@@ -140,6 +161,12 @@ Reference factors (exact where the definition is exact):
   (exact, from the international mile/foot and the nautical mile above)
 - Data: decimal KB = 1000 B, MB = 1000² B, ...; binary KiB = 1024 B,
   MiB = 1024² B, ... (exact). There are no bit units — only bytes.
+- Pressure: 1 atm = 101,325 Pa and 1 bar = 100,000 Pa (exact);
+  1 psi = 6,894.757293168 Pa (exact, from 1 lbf/in²). mmHg and torr
+  are kept separate on purpose: 1 mmHg is the conventional
+  133.322387415 Pa (mercury column), while 1 torr is defined as exactly
+  1/760 atm = 133.322368421... Pa — they differ by ~1.4e-7 relative,
+  so 760 mmHg is 1.000000142 atm, not exactly 1 atm.
 
 ## Honest limits
 
@@ -160,7 +187,7 @@ Reference factors (exact where the definition is exact):
   because it is physically impossible. The same applies to negative
   values in every other category: a negative length, weight, or data
   size is rejected too — only temperatures can be negative.
-- **No currency, no pressure.** Only the eight categories above.
+- **No currency.** Only the nine categories above.
 - **Offline by design.** Nothing is fetched, logged, or sent anywhere.
 
 ## License
