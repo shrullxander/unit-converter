@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure.
+"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure, frequency.
 
 Usage:
     python convert.py <value> <from_unit> <to_unit>
@@ -16,6 +16,8 @@ Examples:
     python convert.py 1 KiB B        -> 1 KiB = 1024 B
     python convert.py 1 MB KB        -> 1 MB = 1000 KB
     python convert.py 1 atm kPa      -> 1 atm = 101.325 kPa
+    python convert.py 1 MHz kHz      -> 1 MHz = 1000 kHz
+    python convert.py 3600 rpm Hz    -> 3600 rpm = 60 Hz
 
 Data units come in two families that must not be mixed up: decimal
 (SI) KB/MB/GB/... are powers of 1000, binary (IEC) KiB/MiB/GiB/...
@@ -30,7 +32,7 @@ import sys
 
 # Base-unit factors: value in unit * factor = value in base unit.
 # Base units: metre, square metre, kilogram, litre, second, metre/second,
-# byte, pascal.
+# byte, pascal, hertz.
 UNITS = {
     "length": {
         "mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0,
@@ -85,6 +87,14 @@ UNITS = {
         "bar": 100000.0, "mbar": 100.0, "hpa": 100.0,
         "atm": 101325.0, "psi": 6894.757293168,
         "mmhg": 133.322387415, "torr": 101325.0 / 760.0,
+    },
+    # Frequency, base hertz. kHz/MHz/GHz/THz are decimal (powers of
+    # 1000), like the SI data units. rpm is revolutions per minute:
+    # 1 rpm = 1/60 Hz, so 60 rpm = 1 Hz.
+    "frequency": {
+        "hz": 1.0, "khz": 1000.0, "mhz": 1000.0 ** 2,
+        "ghz": 1000.0 ** 3, "thz": 1000.0 ** 4,
+        "rpm": 1.0 / 60.0,
     },
 }
 
@@ -142,6 +152,7 @@ ALIASES = {
     "milesperhour": "mph", "mileperhour": "mph",
     "knot": "kn", "knots": "kn",
     "meterspersecond": "m/s", "metrespersecond": "m/s", "mps": "m/s",
+    "meterpersecond": "m/s", "metrepersecond": "m/s",
     "feetpersecond": "ft/s", "footpersecond": "ft/s", "fps": "ft/s",
     # data (normalise() lower-cases, so "KB" and "KiB" land here too)
     "byte": "b", "bytes": "b",
@@ -170,6 +181,17 @@ ALIASES = {
     "millimeterofmercury": "mmhg", "millimetersofmercury": "mmhg",
     "millimetreofmercury": "mmhg", "millimetresofmercury": "mmhg",
     "torrs": "torr",
+    # frequency (normalise() lower-cases and strips spaces, so keys are
+    # spaceless: "revolutions per minute" lands on
+    # "revolutionsperminute"; "rps" is revolutions per second = 1 Hz)
+    "hertz": "hz",
+    "kilohertz": "khz",
+    "megahertz": "mhz",
+    "gigahertz": "ghz",
+    "terahertz": "thz",
+    "revolutionsperminute": "rpm", "revolutionperminute": "rpm",
+    "revolutionspersecond": "hz", "revolutionpersecond": "hz",
+    "rps": "hz",
 }
 
 
@@ -408,7 +430,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="convert.py",
         description=(
             "Offline unit converter for length, area, weight, volume, "
-            "temperature, time, speed, data and pressure."
+            "temperature, time, speed, data, pressure and frequency."
         ),
     )
     parser.add_argument("value", nargs="?", type=float,
@@ -420,7 +442,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--list-units", nargs="?", const="__all__",
                         default=None, metavar="CATEGORY",
                         help="list units, optionally for one category "
-                             "(length, area, weight, volume, temperature, time, speed, data, pressure)")
+                             "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency)")
     parser.add_argument("--interactive", action="store_true",
                         help="start an interactive session: one conversion "
                              "per line ('list', 'help', 'quit')")

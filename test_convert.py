@@ -5,9 +5,10 @@ Run:  python3 -m unittest test_convert -v
 
 Covers every category (with exact reference values), the data units
 (decimal KB vs binary KiB), the pressure units (including the
-mmHg/torr distinction), the negative-value rejection for
-non-temperature categories, and the error paths (unknown unit,
-cross-category, overflow, below absolute zero).
+mmHg/torr distinction), the frequency units (Hz/kHz/MHz/GHz/THz/rpm),
+the negative-value rejection for non-temperature categories, and the
+error paths (unknown unit, cross-category, overflow, below absolute
+zero).
 """
 
 import contextlib
@@ -133,6 +134,67 @@ class PressureTest(unittest.TestCase):
             convert(1, "km", "psi")
 
 
+class FrequencyTest(unittest.TestCase):
+    def test_reference_conversions(self):
+        # Decimal SI prefixes: each step is exactly 1000x.
+        self.assertEqual(convert(1, "kHz", "Hz"), 1000)
+        self.assertEqual(convert(1, "MHz", "kHz"), 1000)
+        self.assertEqual(convert(1, "GHz", "MHz"), 1000)
+        self.assertEqual(convert(1, "THz", "GHz"), 1000)
+        self.assertEqual(convert(1, "MHz", "Hz"), 1_000_000)
+        self.assertEqual(convert(1, "GHz", "Hz"), 1_000_000_000)
+        self.assertEqual(convert(2.4, "GHz", "MHz"), 2400)
+        self.assertAlmostEqual(convert(1, "kHz", "MHz"), 0.001)
+
+    def test_rpm_is_revolutions_per_minute(self):
+        # 1 rpm = 1/60 Hz, so 60 rpm = 1 Hz exactly.
+        self.assertEqual(convert(60, "rpm", "Hz"), 1)
+        self.assertEqual(convert(3600, "rpm", "Hz"), 60)
+        self.assertAlmostEqual(convert(1, "rpm", "Hz"), 1 / 60)
+        self.assertEqual(convert(1, "Hz", "rpm"), 60)
+        self.assertEqual(convert(120, "rpm", "kHz"), 0.002)
+
+    def test_frequency_aliases(self):
+        self.assertEqual(convert(1, "hertz", "Hz"), 1)
+        self.assertEqual(convert(1, "kilohertz", "Hz"), 1000)
+        self.assertEqual(convert(1, "megahertz", "kHz"), 1000)
+        self.assertEqual(convert(1, "gigahertz", "MHz"), 1000)
+        self.assertEqual(convert(1, "terahertz", "GHz"), 1000)
+        self.assertEqual(convert(60, "revolutions per minute", "Hz"), 1)
+        self.assertEqual(convert(1, "revolution per minute", "Hz"), 1 / 60)
+        self.assertEqual(convert(1, "rps", "Hz"), 1)
+        self.assertEqual(convert(2, "revolutions per second", "Hz"), 2)
+
+    def test_frequency_is_case_insensitive(self):
+        self.assertEqual(convert(1, "hz", "khz"), 0.001)
+        self.assertEqual(convert(1, "MHZ", "KHZ"), 1000)
+        self.assertEqual(convert(60, "RPM", "HZ"), 1)
+
+    def test_frequency_category(self):
+        self.assertEqual(find_category("hz"), "frequency")
+        self.assertEqual(find_category("rpm"), "frequency")
+        self.assertIn("hz", list_units("frequency"))
+        self.assertIn("rpm", list_units("frequency"))
+        self.assertIn("frequency:", list_units(None))
+
+    def test_frequency_does_not_convert_to_other_categories(self):
+        with self.assertRaisesRegex(ValueError, "cannot convert frequency"):
+            convert(1, "Hz", "m")
+        with self.assertRaisesRegex(ValueError, "cannot convert time"):
+            convert(1, "s", "Hz")
+
+    def test_negative_frequency_rejected(self):
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-1, "Hz", "kHz")
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-60, "rpm", "Hz")
+
+    def test_frequency_cli(self):
+        self.assertEqual(main(["1", "MHz", "kHz"]), 0)
+        self.assertEqual(main(["3600", "rpm", "Hz"]), 0)
+        self.assertEqual(main(["--list-units", "frequency"]), 0)
+
+
 class NegativeValuesTest(unittest.TestCase):
     def test_negative_non_temperature_rejected(self):
         for args in ((-5, "km", "mi"), (-1, "KB", "B"), (-2.5, "kg", "lb"),
@@ -183,6 +245,17 @@ class RegressionTest(unittest.TestCase):
         self.assertEqual(main(["1", "KB", "km"]), 2)
         self.assertEqual(main(["--list-units", "data"]), 0)
         self.assertEqual(main(["--list-units", "bogus"]), 2)
+
+    def test_singular_meter_per_second_alias(self):
+        # "meters per second" worked but the singular "meter per second"
+        # (and "metre per second") used to fail with "unknown unit",
+        # unlike the singular "foot per second" and "kilometer per hour"
+        # which were already aliased.
+        self.assertEqual(convert(1, "meter per second", "m/s"), 1)
+        self.assertEqual(convert(1, "metre per second", "m/s"), 1)
+        self.assertAlmostEqual(
+            convert(1, "meter per second", "km/h"), 3.6)
+        self.assertEqual(convert(1, "meters per second", "m/s"), 1)
 
     def test_format_number(self):
         self.assertEqual(format_number(0), "0")
@@ -247,6 +320,13 @@ class InteractiveTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("error: cannot convert length (m) to time (s)", out)
         self.assertIn("1 km = 0.6213711922 mi", out)
+
+    def test_singular_meter_per_second_in_repl(self):
+        code, out = self.run_repl(
+            "1 meter per second km/h\n1 metre per second m/s\nquit\n")
+        self.assertEqual(code, 0)
+        self.assertIn("1 meter per second = 3.6 km/h", out)
+        self.assertIn("1 metre per second = 1 m/s", out)
 
     def test_main_interactive_reads_stdin(self):
         with mock.patch.object(sys, "stdin",

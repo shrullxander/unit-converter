@@ -1,7 +1,7 @@
 # unit-converter
 
 Offline command-line unit converter for length, area, weight, volume, temperature,
-time, speed, data, and pressure. Python 3.10+, standard library only, no network access, no
+time, speed, data, pressure, and frequency. Python 3.10+, standard library only, no network access, no
 dependencies to install.
 
 ## Usage
@@ -89,6 +89,12 @@ $ python convert.py 30 psi bar
 $ python convert.py 760 mmHg atm
 760 mmHg = 1.000000142 atm
 
+$ python convert.py 1 MHz kHz
+1 MHz = 1000 kHz
+
+$ python convert.py 3600 rpm Hz
+3600 rpm = 60 Hz
+
 $ python convert.py --list-units
 length: mm, cm, m, km, in, ft, yd, mi
 area: cm2, m2, km2, ha, acre, sqft, sqmi
@@ -98,6 +104,7 @@ time: s, sec, min, h, day, week
 speed: m/s, km/h, mph, kn, ft/s
 data: b, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib
 pressure: pa, kpa, mpa, bar, mbar, hpa, atm, psi, mmhg, torr
+frequency: hz, khz, mhz, ghz, thz, rpm
 temperature: c, f, k
 
 $ python convert.py --list-units area
@@ -114,13 +121,17 @@ temperature: c, f, k
 
 $ python convert.py --list-units pressure
 pressure: pa, kpa, mpa, bar, mbar, hpa, atm, psi, mmhg, torr
+
+$ python convert.py --list-units frequency
+frequency: hz, khz, mhz, ghz, thz, rpm
 ```
 
 Units are case-insensitive, and common full names work too
 (`kilometers`, `pounds`, `hectares`, `square feet`, `miles per hour`,
 `knots`, `celsius`, `fahrenheit`, `kelvin`, `kilobytes`, `kibibytes`,
 `pascals`, `atmospheres`, `pounds per square inch`,
-`millimeters of mercury`, ...).
+`millimeters of mercury`, `hertz`, `kilohertz`, `megahertz`,
+`revolutions per minute`, ...).
 Data units come in two families: decimal KB/MB/GB/... are powers of 1000,
 binary KiB/MiB/GiB/... are powers of 1024 — so `1 KB = 1000 B` but
 `1 KiB = 1024 B`, and the two convert between each other like any other pair.
@@ -147,6 +158,7 @@ error: unknown unit: 'parsec'
 | Speed       | **m/s**, km/h, mph, kn, ft/s |
 | Data        | **b**, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib |
 | Pressure    | **pa**, kpa, mpa, bar, mbar, hpa, atm, psi, mmhg, torr |
+| Frequency   | **hz**, khz, mhz, ghz, thz, rpm |
 
 Reference factors (exact where the definition is exact):
 
@@ -167,6 +179,9 @@ Reference factors (exact where the definition is exact):
   133.322387415 Pa (mercury column), while 1 torr is defined as exactly
   1/760 atm = 133.322368421... Pa — they differ by ~1.4e-7 relative,
   so 760 mmHg is 1.000000142 atm, not exactly 1 atm.
+- Frequency: 1 kHz = 1000 Hz, 1 MHz = 1000 kHz, and so on up to THz
+  (decimal SI prefixes, exact). 1 rpm is one revolution per minute,
+  i.e. 1/60 Hz, so 60 rpm = 1 Hz.
 
 ## Honest limits
 
@@ -187,7 +202,7 @@ Reference factors (exact where the definition is exact):
   because it is physically impossible. The same applies to negative
   values in every other category: a negative length, weight, or data
   size is rejected too — only temperatures can be negative.
-- **No currency.** Only the nine categories above.
+- **No currency.** Only the ten categories above.
 - **Offline by design.** Nothing is fetched, logged, or sent anywhere.
 
 ## License
