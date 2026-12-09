@@ -1,7 +1,7 @@
 # unit-converter
 
 Offline command-line unit converter for length, area, weight, volume, temperature,
-time, speed, data, pressure, frequency, and energy. Python 3.10+, standard library only, no network access, no
+time, speed, data, pressure, frequency, energy, and power. Python 3.10+, standard library only, no network access, no
 dependencies to install.
 
 ## Usage
@@ -104,6 +104,12 @@ $ python convert.py 1 BTU kJ
 $ python convert.py 1000 cal kcal
 1000 cal = 1 kcal
 
+$ python convert.py 1 hp kW
+1 hp = 0.745699872 kW
+
+$ python convert.py 12000 "BTU/h" W
+12000 BTU/h = 3516.852842 W
+
 $ python convert.py --list-units
 length: mm, cm, m, km, in, ft, yd, mi
 area: cm2, m2, km2, ha, acre, sqft, sqmi
@@ -115,6 +121,7 @@ data: b, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib
 pressure: pa, kpa, mpa, bar, mbar, hpa, atm, psi, mmhg, torr
 frequency: hz, khz, mhz, ghz, thz, rpm
 energy: j, kj, mj, gj, wh, kwh, cal, kcal, btu
+power: w, kw, mw, gw, hp, btu/h
 temperature: c, f, k
 
 $ python convert.py --list-units area
@@ -137,6 +144,9 @@ frequency: hz, khz, mhz, ghz, thz, rpm
 
 $ python convert.py --list-units energy
 energy: j, kj, mj, gj, wh, kwh, cal, kcal, btu
+
+$ python convert.py --list-units power
+power: w, kw, mw, gw, hp, btu/h
 ```
 
 Units are case-insensitive, and common full names work too
@@ -200,6 +210,10 @@ Reference factors (exact where the definition is exact):
 - Energy: 1 Wh = 3600 J and 1 kWh = 3,600,000 J (exact); 1 cal is the
   thermochemical calorie, 4.184 J exactly, and 1 kcal = 4184 J; 1 BTU
   is the International Table BTU, 1055.05585262 J (exact).
+- Power: kW/MW/GW are decimal SI prefixes (1 kW = 1000 W, exact);
+  1 hp is the mechanical horsepower, 745.699872 W (exact); 1 BTU/h is
+  the International Table BTU per hour, 1055.05585262/3600 W. Power and
+  energy are different categories — `kW` does not convert to `kWh`.
 
 ## Honest limits
 
@@ -226,7 +240,7 @@ Reference factors (exact where the definition is exact):
   because it is physically impossible. The same applies to negative
   values in every other category: a negative length, weight, or data
   size is rejected too — only temperatures can be negative.
-- **No currency.** Only the eleven categories above.
+- **No currency.** Only the twelve categories above.
 - **Offline by design.** Nothing is fetched, logged, or sent anywhere.
 
 ## License

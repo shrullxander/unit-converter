@@ -6,7 +6,8 @@ Run:  python3 -m unittest test_convert -v
 Covers every category (with exact reference values), the data units
 (decimal KB vs binary KiB), the pressure units (including the
 mmHg/torr distinction), the frequency units (Hz/kHz/MHz/GHz/THz/rpm),
-the energy units (J/kJ/MJ/GJ/Wh/kWh/cal/kcal/BTU), the negative-value
+the energy units (J/kJ/MJ/GJ/Wh/kWh/cal/kcal/BTU), the power units
+(W/kW/MW/GW/hp/BTU/h), the negative-value
 rejection for non-temperature categories, and the error paths (unknown
 unit, cross-category, overflow, below absolute zero).
 """
@@ -19,7 +20,7 @@ import unittest
 from unittest import mock
 
 from convert import (
-    convert, find_category, format_number, interactive_loop, list_units, main,
+    ALIASES, convert, find_category, format_number, interactive_loop, list_units, main,
 )
 
 
@@ -281,6 +282,75 @@ class EnergyTest(unittest.TestCase):
         self.assertEqual(main(["--list-units", "energy"]), 0)
 
 
+class PowerTest(unittest.TestCase):
+    def test_reference_conversions(self):
+        # Decimal SI prefixes: each step is exactly 1000x.
+        self.assertEqual(convert(1, "kW", "W"), 1000)
+        self.assertEqual(convert(1, "MW", "kW"), 1000)
+        self.assertEqual(convert(1, "GW", "MW"), 1000)
+        self.assertEqual(convert(1, "MW", "W"), 1_000_000)
+        self.assertEqual(convert(1, "GW", "W"), 1_000_000_000)
+        # Mechanical horsepower: 1 hp = 745.699872 W exactly.
+        self.assertEqual(convert(1, "hp", "W"), 745.699872)
+        self.assertAlmostEqual(convert(1, "hp", "kW"), 0.745699872)
+        self.assertAlmostEqual(convert(1, "kW", "hp"),
+                               1000 / 745.699872)
+        # International Table BTU per hour: 1055.05585262 J / 3600 s.
+        self.assertAlmostEqual(convert(1, "BTU/h", "W"),
+                               1055.05585262 / 3600.0)
+        self.assertAlmostEqual(convert(12000, "BTU/h", "kW"),
+                               12000 * 1055.05585262 / 3600.0 / 1000.0)
+        self.assertAlmostEqual(convert(1, "hp", "BTU/h"),
+                               745.699872 / (1055.05585262 / 3600.0))
+
+    def test_power_aliases(self):
+        self.assertEqual(convert(1, "watt", "W"), 1)
+        self.assertEqual(convert(2, "watts", "W"), 2)
+        self.assertEqual(convert(1, "kilowatt", "W"), 1000)
+        self.assertEqual(convert(1, "kilowatts", "kW"), 1)
+        self.assertEqual(convert(1, "megawatt", "kW"), 1000)
+        self.assertEqual(convert(1, "gigawatt", "MW"), 1000)
+        self.assertEqual(convert(1, "horsepower", "W"), 745.699872)
+        self.assertEqual(convert(1, "horsepowers", "hp"), 1)
+        self.assertAlmostEqual(convert(1, "btu per hour", "W"),
+                               1055.05585262 / 3600.0)
+        self.assertAlmostEqual(convert(1, "btus per hour", "BTU/h"), 1)
+
+    def test_power_is_case_insensitive(self):
+        self.assertEqual(convert(1, "kw", "w"), 1000)
+        self.assertEqual(convert(1, "KW", "W"), 1000)
+        self.assertEqual(convert(1, "HP", "W"), 745.699872)
+        self.assertEqual(convert(1, "hp", "w"), 745.699872)
+
+    def test_power_category(self):
+        self.assertEqual(find_category("w"), "power")
+        self.assertEqual(find_category("kw"), "power")
+        self.assertEqual(find_category("hp"), "power")
+        self.assertEqual(find_category("btu/h"), "power")
+        self.assertIn("w", list_units("power"))
+        self.assertIn("hp", list_units("power"))
+        self.assertIn("btu/h", list_units("power"))
+        self.assertIn("power:", list_units(None))
+
+    def test_power_does_not_convert_to_other_categories(self):
+        with self.assertRaisesRegex(ValueError, "cannot convert power"):
+            convert(1, "W", "J")
+        with self.assertRaisesRegex(ValueError, "cannot convert energy"):
+            convert(1, "kWh", "kW")
+
+    def test_negative_power_rejected(self):
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-1, "W", "kW")
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-1, "hp", "W")
+
+    def test_power_cli(self):
+        self.assertEqual(main(["1", "hp", "kW"]), 0)
+        self.assertEqual(main(["1", "kW", "W"]), 0)
+        self.assertEqual(main(["--list-units", "power"]), 0)
+        self.assertEqual(main(["12000", "BTU/h", "W"]), 0)
+
+
 class NegativeValuesTest(unittest.TestCase):
     def test_negative_non_temperature_rejected(self):
         for args in ((-5, "km", "mi"), (-1, "KB", "B"), (-2.5, "kg", "lb"),
@@ -362,6 +432,16 @@ class RegressionTest(unittest.TestCase):
         self.assertEqual(format_number(0), "0")
         self.assertEqual(format_number(10000), "10000")
         self.assertEqual(format_number(0.621371192237334), "0.6213711922")
+
+    def test_no_alias_key_contains_a_space(self):
+        # REGRESSION: normalise() strips spaces before looking a unit
+        # up, so an ALIASES key containing a space can never match —
+        # the "fl oz" key sat in ALIASES, dead, while "fl oz" only
+        # worked because it normalises to the canonical "floz" unit.
+        spaced = [key for key in ALIASES if " " in key]
+        self.assertEqual(spaced, [])
+        # ... and the spaced form still converts, via the canonical unit.
+        self.assertAlmostEqual(convert(1, "fl oz", "ml"), 29.5735295625)
 
 
 class InteractiveTest(unittest.TestCase):

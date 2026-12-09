@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy.
+"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power.
 
 Usage:
     python convert.py <value> <from_unit> <to_unit>
@@ -20,6 +20,8 @@ Examples:
     python convert.py 3600 rpm Hz    -> 3600 rpm = 60 Hz
     python convert.py 1 kWh J        -> 1 kWh = 3600000 J
     python convert.py 1 BTU kJ       -> 1 BTU = 1.055055853 kJ
+    python convert.py 1 hp kW        -> 1 hp = 0.745699872 kW
+    python convert.py 12000 "BTU/h" W  -> 12000 BTU/h = 3516.852842 W
 
 Data units come in two families that must not be mixed up: decimal
 (SI) KB/MB/GB/... are powers of 1000, binary (IEC) KiB/MiB/GiB/...
@@ -34,7 +36,7 @@ import sys
 
 # Base-unit factors: value in unit * factor = value in base unit.
 # Base units: metre, square metre, kilogram, litre, second, metre/second,
-# byte, pascal, hertz, joule.
+# byte, pascal, hertz, joule, watt.
 UNITS = {
     "length": {
         "mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0,
@@ -108,6 +110,14 @@ UNITS = {
         "wh": 3600.0, "kwh": 3600000.0,
         "cal": 4.184, "kcal": 4184.0, "btu": 1055.05585262,
     },
+    # Power, base watt. kW/MW/GW are decimal SI prefixes (powers of
+    # 1000). 1 hp is the mechanical horsepower, 745.699872 W exactly.
+    # 1 BTU/h is the International Table BTU per hour: 1055.05585262
+    # J per 3600 s, i.e. 0.29307107... W.
+    "power": {
+        "w": 1.0, "kw": 1000.0, "mw": 1000.0 ** 2, "gw": 1000.0 ** 3,
+        "hp": 745.699872, "btu/h": 1055.05585262 / 3600.0,
+    },
 }
 
 # Temperature is affine, not multiplicative, so it is handled separately.
@@ -152,7 +162,11 @@ ALIASES = {
     "tablespoon": "tbsp", "tablespoons": "tbsp", "cups": "cup",
     "pint": "pt", "pints": "pt", "quart": "qt", "quarts": "qt",
     "gallon": "gal", "gallons": "gal", "fluidounce": "floz",
-    "fluidounces": "floz", "fl oz": "floz",
+    # No "fl oz" key here: normalise() strips spaces before looking
+    # a unit up, so a key containing a space can never match — the
+    # spaced key used to sit here, dead. "fl oz" still works because
+    # it normalises to "floz", which is a canonical volume unit.
+    "fluidounces": "floz",
     # time
     "second": "s", "seconds": "s", "secs": "s", "minute": "min",
     "minutes": "min", "mins": "min", "hour": "h", "hours": "h",
@@ -229,6 +243,14 @@ ALIASES = {
     "foodcalorie": "kcal", "foodcalories": "kcal",
     "btus": "btu",
     "britishthermalunit": "btu", "britishthermalunits": "btu",
+    # power (normalise() lower-cases and strips spaces, so keys are
+    # spaceless: "btu per hour" lands on "btuperhour")
+    "watt": "w", "watts": "w",
+    "kilowatt": "kw", "kilowatts": "kw",
+    "megawatt": "mw", "megawatts": "mw",
+    "gigawatt": "gw", "gigawatts": "gw",
+    "horsepower": "hp", "horsepowers": "hp",
+    "btuperhour": "btu/h", "btusperhour": "btu/h",
 }
 
 
@@ -467,7 +489,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="convert.py",
         description=(
             "Offline unit converter for length, area, weight, volume, "
-            "temperature, time, speed, data, pressure, frequency and energy."
+            "temperature, time, speed, data, pressure, frequency, energy, and power."
         ),
     )
     parser.add_argument("value", nargs="?", type=float,
@@ -479,7 +501,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--list-units", nargs="?", const="__all__",
                         default=None, metavar="CATEGORY",
                         help="list units, optionally for one category "
-                             "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy)")
+                             "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power)")
     parser.add_argument("--interactive", action="store_true",
                         help="start an interactive session: one conversion "
                              "per line ('list', 'help', 'quit')")
