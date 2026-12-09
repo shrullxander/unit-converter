@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure, frequency.
+"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy.
 
 Usage:
     python convert.py <value> <from_unit> <to_unit>
@@ -18,6 +18,8 @@ Examples:
     python convert.py 1 atm kPa      -> 1 atm = 101.325 kPa
     python convert.py 1 MHz kHz      -> 1 MHz = 1000 kHz
     python convert.py 3600 rpm Hz    -> 3600 rpm = 60 Hz
+    python convert.py 1 kWh J        -> 1 kWh = 3600000 J
+    python convert.py 1 BTU kJ       -> 1 BTU = 1.055055853 kJ
 
 Data units come in two families that must not be mixed up: decimal
 (SI) KB/MB/GB/... are powers of 1000, binary (IEC) KiB/MiB/GiB/...
@@ -32,7 +34,7 @@ import sys
 
 # Base-unit factors: value in unit * factor = value in base unit.
 # Base units: metre, square metre, kilogram, litre, second, metre/second,
-# byte, pascal, hertz.
+# byte, pascal, hertz, joule.
 UNITS = {
     "length": {
         "mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0,
@@ -96,6 +98,16 @@ UNITS = {
         "ghz": 1000.0 ** 3, "thz": 1000.0 ** 4,
         "rpm": 1.0 / 60.0,
     },
+    # Energy, base joule. kJ/MJ/GJ are decimal SI prefixes (powers of
+    # 1000). 1 Wh = 3600 J and 1 kWh = 3,600,000 J exactly. 1 cal is
+    # the thermochemical calorie, 4.184 J exactly, and 1 kcal = 4184 J
+    # (the food Calorie). 1 BTU is the International Table BTU,
+    # 1055.05585262 J exactly.
+    "energy": {
+        "j": 1.0, "kj": 1000.0, "mj": 1000.0 ** 2, "gj": 1000.0 ** 3,
+        "wh": 3600.0, "kwh": 3600000.0,
+        "cal": 4.184, "kcal": 4184.0, "btu": 1055.05585262,
+    },
 }
 
 # Temperature is affine, not multiplicative, so it is handled separately.
@@ -149,6 +161,12 @@ ALIASES = {
     "kph": "km/h", "kmh": "km/h", "kmph": "km/h",
     "kilometerperhour": "km/h", "kilometersperhour": "km/h",
     "kilometreperhour": "km/h", "kilometresperhour": "km/h",
+    # The abbreviated "X per Y" forms were missing: "kilometer per
+    # hour" worked but "km per hour" failed with "unknown unit", and
+    # likewise "meter per second" worked but "m per second" and
+    # "ft per second" did not, even though "foot per second" did.
+    "kmperhour": "km/h",
+    "mpersecond": "m/s", "ftpersecond": "ft/s",
     "milesperhour": "mph", "mileperhour": "mph",
     "knot": "kn", "knots": "kn",
     "meterspersecond": "m/s", "metrespersecond": "m/s", "mps": "m/s",
@@ -192,6 +210,25 @@ ALIASES = {
     "revolutionsperminute": "rpm", "revolutionperminute": "rpm",
     "revolutionspersecond": "hz", "revolutionpersecond": "hz",
     "rps": "hz",
+    # energy (normalise() lower-cases and strips spaces, so keys are
+    # spaceless: "kilowatt hour" lands on "kilowatthour". Hyphens are
+    # NOT stripped, so "kilowatt-hour" needs its own hyphenated key.
+    # "Cal" (food Calorie) is a kilocalorie — but input is
+    # case-insensitive, so "cal" can only mean the small calorie here;
+    # use "kcal" or "food calorie" for the food Calorie.)
+    "joule": "j", "joules": "j",
+    "kilojoule": "kj", "kilojoules": "kj",
+    "megajoule": "mj", "megajoules": "mj",
+    "gigajoule": "gj", "gigajoules": "gj",
+    "watthour": "wh", "watthours": "wh",
+    "watt-hour": "wh", "watt-hours": "wh",
+    "kilowatthour": "kwh", "kilowatthours": "kwh",
+    "kilowatt-hour": "kwh", "kilowatt-hours": "kwh",
+    "calorie": "cal", "calories": "cal",
+    "kilocalorie": "kcal", "kilocalories": "kcal",
+    "foodcalorie": "kcal", "foodcalories": "kcal",
+    "btus": "btu",
+    "britishthermalunit": "btu", "britishthermalunits": "btu",
 }
 
 
@@ -430,7 +467,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="convert.py",
         description=(
             "Offline unit converter for length, area, weight, volume, "
-            "temperature, time, speed, data, pressure and frequency."
+            "temperature, time, speed, data, pressure, frequency and energy."
         ),
     )
     parser.add_argument("value", nargs="?", type=float,
@@ -442,7 +479,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--list-units", nargs="?", const="__all__",
                         default=None, metavar="CATEGORY",
                         help="list units, optionally for one category "
-                             "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency)")
+                             "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy)")
     parser.add_argument("--interactive", action="store_true",
                         help="start an interactive session: one conversion "
                              "per line ('list', 'help', 'quit')")

@@ -6,9 +6,9 @@ Run:  python3 -m unittest test_convert -v
 Covers every category (with exact reference values), the data units
 (decimal KB vs binary KiB), the pressure units (including the
 mmHg/torr distinction), the frequency units (Hz/kHz/MHz/GHz/THz/rpm),
-the negative-value rejection for non-temperature categories, and the
-error paths (unknown unit, cross-category, overflow, below absolute
-zero).
+the energy units (J/kJ/MJ/GJ/Wh/kWh/cal/kcal/BTU), the negative-value
+rejection for non-temperature categories, and the error paths (unknown
+unit, cross-category, overflow, below absolute zero).
 """
 
 import contextlib
@@ -195,6 +195,92 @@ class FrequencyTest(unittest.TestCase):
         self.assertEqual(main(["--list-units", "frequency"]), 0)
 
 
+class EnergyTest(unittest.TestCase):
+    def test_reference_conversions(self):
+        # Decimal SI prefixes: each step is exactly 1000x.
+        self.assertEqual(convert(1, "kJ", "J"), 1000)
+        self.assertEqual(convert(1, "MJ", "kJ"), 1000)
+        self.assertEqual(convert(1, "GJ", "MJ"), 1000)
+        self.assertEqual(convert(1, "MJ", "J"), 1_000_000)
+        self.assertEqual(convert(1, "GJ", "J"), 1_000_000_000)
+        # Watt-hours are exact: 1 Wh = 3600 J, 1 kWh = 3,600,000 J.
+        self.assertEqual(convert(1, "Wh", "J"), 3600)
+        self.assertEqual(convert(1, "kWh", "J"), 3_600_000)
+        self.assertEqual(convert(1, "kWh", "Wh"), 1000)
+        self.assertEqual(convert(1, "kWh", "MJ"), 3.6)
+        # Thermochemical calorie: 1 cal = 4.184 J exactly.
+        self.assertEqual(convert(1, "cal", "J"), 4.184)
+        self.assertEqual(convert(1, "kcal", "cal"), 1000)
+        self.assertEqual(convert(1, "kcal", "J"), 4184)
+        self.assertAlmostEqual(convert(1000, "cal", "kcal"), 1)
+        # International Table BTU: 1 BTU = 1055.05585262 J exactly.
+        self.assertAlmostEqual(convert(1, "BTU", "J"), 1055.05585262)
+        self.assertAlmostEqual(convert(1, "BTU", "kJ"), 1.05505585262)
+        self.assertAlmostEqual(convert(1, "BTU", "cal"),
+                               1055.05585262 / 4.184)
+        self.assertAlmostEqual(convert(1, "kWh", "kcal"),
+                               3_600_000 / 4184)
+
+    def test_energy_aliases(self):
+        self.assertEqual(convert(1, "joule", "J"), 1)
+        self.assertEqual(convert(2, "joules", "J"), 2)
+        self.assertEqual(convert(1, "kilojoule", "J"), 1000)
+        self.assertEqual(convert(1, "kilojoules", "kJ"), 1)
+        self.assertEqual(convert(1, "megajoule", "kJ"), 1000)
+        self.assertEqual(convert(1, "gigajoule", "MJ"), 1000)
+        self.assertEqual(convert(1, "watt hour", "J"), 3600)
+        self.assertEqual(convert(1, "watt hours", "Wh"), 1)
+        self.assertEqual(convert(1, "watt-hour", "J"), 3600)
+        self.assertEqual(convert(1, "kilowatt hour", "Wh"), 1000)
+        self.assertEqual(convert(1, "kilowatt hours", "kWh"), 1)
+        self.assertEqual(convert(1, "kilowatt-hour", "Wh"), 1000)
+        self.assertEqual(convert(1, "calorie", "J"), 4.184)
+        self.assertEqual(convert(1, "calories", "cal"), 1)
+        self.assertEqual(convert(1, "kilocalorie", "J"), 4184)
+        self.assertEqual(convert(1, "kilocalories", "cal"), 1000)
+        # A food Calorie is a kilocalorie, not a small calorie.
+        self.assertEqual(convert(1, "food calorie", "kcal"), 1)
+        self.assertEqual(convert(1, "food calories", "cal"), 1000)
+        self.assertEqual(convert(1, "btus", "BTU"), 1)
+        self.assertAlmostEqual(
+            convert(1, "british thermal unit", "J"), 1055.05585262)
+        self.assertAlmostEqual(
+            convert(1, "british thermal units", "kJ"), 1.05505585262)
+
+    def test_energy_is_case_insensitive(self):
+        self.assertEqual(convert(1, "kwh", "j"), 3_600_000)
+        self.assertEqual(convert(1, "KWH", "J"), 3_600_000)
+        self.assertEqual(convert(1, "BTU", "J"), 1055.05585262)
+        self.assertEqual(convert(1, "btu", "j"), 1055.05585262)
+        self.assertEqual(convert(1, "KCAL", "CAL"), 1000)
+
+    def test_energy_category(self):
+        self.assertEqual(find_category("j"), "energy")
+        self.assertEqual(find_category("kwh"), "energy")
+        self.assertEqual(find_category("btu"), "energy")
+        self.assertIn("j", list_units("energy"))
+        self.assertIn("kwh", list_units("energy"))
+        self.assertIn("btu", list_units("energy"))
+        self.assertIn("energy:", list_units(None))
+
+    def test_energy_does_not_convert_to_other_categories(self):
+        with self.assertRaisesRegex(ValueError, "cannot convert energy"):
+            convert(1, "J", "m")
+        with self.assertRaisesRegex(ValueError, "cannot convert length"):
+            convert(1, "km", "kWh")
+
+    def test_negative_energy_rejected(self):
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-1, "J", "kJ")
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-1, "kWh", "J")
+
+    def test_energy_cli(self):
+        self.assertEqual(main(["1", "kWh", "J"]), 0)
+        self.assertEqual(main(["1", "BTU", "kJ"]), 0)
+        self.assertEqual(main(["--list-units", "energy"]), 0)
+
+
 class NegativeValuesTest(unittest.TestCase):
     def test_negative_non_temperature_rejected(self):
         for args in ((-5, "km", "mi"), (-1, "KB", "B"), (-2.5, "kg", "lb"),
@@ -256,6 +342,21 @@ class RegressionTest(unittest.TestCase):
         self.assertAlmostEqual(
             convert(1, "meter per second", "km/h"), 3.6)
         self.assertEqual(convert(1, "meters per second", "m/s"), 1)
+
+    def test_abbreviated_per_unit_speed_aliases(self):
+        # The full-word forms ("kilometer per hour", "meter per second",
+        # "foot per second") worked, but the abbreviated forms ("km per
+        # hour", "m per second", "ft per second") used to fail with
+        # "unknown unit" — the aliases were simply missing.
+        self.assertAlmostEqual(
+            convert(1, "km per hour", "m/s"), 1000.0 / 3600.0)
+        self.assertAlmostEqual(
+            convert(1, "km per hour", "km/h"), 1)
+        self.assertAlmostEqual(convert(1, "m per second", "km/h"), 3.6)
+        self.assertEqual(convert(1, "m per second", "m/s"), 1)
+        self.assertEqual(convert(1, "ft per second", "m/s"), 0.3048)
+        self.assertAlmostEqual(
+            convert(1, "ft per second", "km/h"), 0.3048 * 3.6)
 
     def test_format_number(self):
         self.assertEqual(format_number(0), "0")
@@ -320,6 +421,23 @@ class InteractiveTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("error: cannot convert length (m) to time (s)", out)
         self.assertIn("1 km = 0.6213711922 mi", out)
+
+    def test_abbreviated_per_unit_speed_aliases_in_repl(self):
+        code, out = self.run_repl(
+            "1 km per hour m/s\n1 m per second km/h\n"
+            "1 ft per second m/s\nquit\n")
+        self.assertEqual(code, 0)
+        self.assertIn("1 km per hour = 0.2777777778 m/s", out)
+        self.assertIn("1 m per second = 3.6 km/h", out)
+        self.assertIn("1 ft per second = 0.3048 m/s", out)
+
+    def test_energy_in_repl(self):
+        code, out = self.run_repl(
+            "1 kWh J\n1 BTU kJ\n1 food calorie cal\nquit\n")
+        self.assertEqual(code, 0)
+        self.assertIn("1 kWh = 3600000 J", out)
+        self.assertIn("1 BTU = 1.055055853 kJ", out)
+        self.assertIn("1 food calorie = 1000 cal", out)
 
     def test_singular_meter_per_second_in_repl(self):
         code, out = self.run_repl(

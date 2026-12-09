@@ -1,7 +1,7 @@
 # unit-converter
 
 Offline command-line unit converter for length, area, weight, volume, temperature,
-time, speed, data, pressure, and frequency. Python 3.10+, standard library only, no network access, no
+time, speed, data, pressure, frequency, and energy. Python 3.10+, standard library only, no network access, no
 dependencies to install.
 
 ## Usage
@@ -95,6 +95,15 @@ $ python convert.py 1 MHz kHz
 $ python convert.py 3600 rpm Hz
 3600 rpm = 60 Hz
 
+$ python convert.py 1 kWh J
+1 kWh = 3600000 J
+
+$ python convert.py 1 BTU kJ
+1 BTU = 1.055055853 kJ
+
+$ python convert.py 1000 cal kcal
+1000 cal = 1 kcal
+
 $ python convert.py --list-units
 length: mm, cm, m, km, in, ft, yd, mi
 area: cm2, m2, km2, ha, acre, sqft, sqmi
@@ -105,6 +114,7 @@ speed: m/s, km/h, mph, kn, ft/s
 data: b, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib
 pressure: pa, kpa, mpa, bar, mbar, hpa, atm, psi, mmhg, torr
 frequency: hz, khz, mhz, ghz, thz, rpm
+energy: j, kj, mj, gj, wh, kwh, cal, kcal, btu
 temperature: c, f, k
 
 $ python convert.py --list-units area
@@ -124,6 +134,9 @@ pressure: pa, kpa, mpa, bar, mbar, hpa, atm, psi, mmhg, torr
 
 $ python convert.py --list-units frequency
 frequency: hz, khz, mhz, ghz, thz, rpm
+
+$ python convert.py --list-units energy
+energy: j, kj, mj, gj, wh, kwh, cal, kcal, btu
 ```
 
 Units are case-insensitive, and common full names work too
@@ -131,7 +144,8 @@ Units are case-insensitive, and common full names work too
 `knots`, `celsius`, `fahrenheit`, `kelvin`, `kilobytes`, `kibibytes`,
 `pascals`, `atmospheres`, `pounds per square inch`,
 `millimeters of mercury`, `hertz`, `kilohertz`, `megahertz`,
-`revolutions per minute`, ...).
+`revolutions per minute`, `joules`, `kilowatt-hours`, `calories`,
+`kilocalories`, `british thermal units`, ...).
 Data units come in two families: decimal KB/MB/GB/... are powers of 1000,
 binary KiB/MiB/GiB/... are powers of 1024 — so `1 KB = 1000 B` but
 `1 KiB = 1024 B`, and the two convert between each other like any other pair.
@@ -159,6 +173,7 @@ error: unknown unit: 'parsec'
 | Data        | **b**, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib |
 | Pressure    | **pa**, kpa, mpa, bar, mbar, hpa, atm, psi, mmhg, torr |
 | Frequency   | **hz**, khz, mhz, ghz, thz, rpm |
+| Energy      | **j**, kj, mj, gj, wh, kwh, cal, kcal, btu |
 
 Reference factors (exact where the definition is exact):
 
@@ -182,6 +197,9 @@ Reference factors (exact where the definition is exact):
 - Frequency: 1 kHz = 1000 Hz, 1 MHz = 1000 kHz, and so on up to THz
   (decimal SI prefixes, exact). 1 rpm is one revolution per minute,
   i.e. 1/60 Hz, so 60 rpm = 1 Hz.
+- Energy: 1 Wh = 3600 J and 1 kWh = 3,600,000 J (exact); 1 cal is the
+  thermochemical calorie, 4.184 J exactly, and 1 kcal = 4184 J; 1 BTU
+  is the International Table BTU, 1055.05585262 J (exact).
 
 ## Honest limits
 
@@ -198,11 +216,17 @@ Reference factors (exact where the definition is exact):
   double-precision floating point, so results carry the usual ~15–16
   significant-digit float error — fine for everyday use, not for
   metrology.
+- **One calorie, one BTU — by definition.** `cal` is the
+  thermochemical calorie (4.184 J); other calorie definitions (mean,
+  15 °C, IT) differ by a fraction of a percent. `btu` is the
+  International Table BTU (1055.05585262 J). A food Calorie is a
+  kilocalorie — use `kcal` (or `food calorie`); because input is
+  case-insensitive, `Cal` and `cal` mean the same small calorie here.
 - **Temperature below absolute zero is rejected** (e.g. `-300 C`),
   because it is physically impossible. The same applies to negative
   values in every other category: a negative length, weight, or data
   size is rejected too — only temperatures can be negative.
-- **No currency.** Only the ten categories above.
+- **No currency.** Only the eleven categories above.
 - **Offline by design.** Nothing is fetched, logged, or sent anywhere.
 
 ## License
