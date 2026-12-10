@@ -7,7 +7,8 @@ Covers every category (with exact reference values), the data units
 (decimal KB vs binary KiB), the pressure units (including the
 mmHg/torr distinction), the frequency units (Hz/kHz/MHz/GHz/THz/rpm),
 the energy units (J/kJ/MJ/GJ/Wh/kWh/cal/kcal/BTU), the power units
-(W/kW/MW/GW/hp/BTU/h), the negative-value
+(W/kW/MW/GW/hp/BTU/h), the angle units (rad/deg/grad/turn/arcmin/arcsec/mil),
+the US short ton / UK long ton / metric tonne distinction, the negative-value
 rejection for non-temperature categories, and the error paths (unknown
 unit, cross-category, overflow, below absolute zero).
 """
@@ -20,7 +21,8 @@ import unittest
 from unittest import mock
 
 from convert import (
-    ALIASES, convert, find_category, format_number, interactive_loop, list_units, main,
+    ALIASES, UNITS, __version__, convert, find_category, format_number,
+    interactive_loop, list_units, main,
 )
 
 
@@ -349,6 +351,137 @@ class PowerTest(unittest.TestCase):
         self.assertEqual(main(["1", "kW", "W"]), 0)
         self.assertEqual(main(["--list-units", "power"]), 0)
         self.assertEqual(main(["12000", "BTU/h", "W"]), 0)
+
+
+class AngleTest(unittest.TestCase):
+    def test_reference_conversions(self):
+        # Base unit is the radian; a full turn is 2*pi rad = 360 deg.
+        self.assertAlmostEqual(convert(180, "deg", "rad"), math.pi)
+        self.assertAlmostEqual(convert(360, "deg", "rad"), 2 * math.pi)
+        self.assertAlmostEqual(convert(1, "rad", "deg"), 180 / math.pi)
+        self.assertAlmostEqual(convert(1, "turn", "deg"), 360)
+        self.assertAlmostEqual(convert(1, "turn", "rad"), 2 * math.pi)
+        self.assertAlmostEqual(convert(1, "turn", "grad"), 400)
+        self.assertAlmostEqual(convert(0.5, "turn", "deg"), 180)
+        # A grad (gon) is 1/400 of a turn: 100 grad = 90 deg.
+        self.assertAlmostEqual(convert(100, "grad", "deg"), 90)
+        self.assertAlmostEqual(convert(1, "grad", "deg"), 0.9)
+        self.assertAlmostEqual(convert(90, "deg", "grad"), 100)
+        self.assertAlmostEqual(convert(1, "grad", "rad"), math.pi / 200)
+        # 1 deg = 60 arcmin = 3600 arcsec.
+        self.assertEqual(convert(1, "deg", "arcmin"), 60)
+        self.assertEqual(convert(1, "deg", "arcsec"), 3600)
+        self.assertEqual(convert(1, "arcmin", "arcsec"), 60)
+        self.assertAlmostEqual(convert(30, "arcmin", "deg"), 0.5)
+        self.assertAlmostEqual(convert(90, "arcsec", "arcmin"), 1.5)
+        # A NATO angular mil is 1/6400 of a turn — not a milliradian.
+        self.assertAlmostEqual(convert(6400, "mil", "turn"), 1)
+        self.assertAlmostEqual(convert(1, "mil", "rad"), 2 * math.pi / 6400)
+        self.assertAlmostEqual(convert(1, "mil", "deg"), 360 / 6400)
+        self.assertNotEqual(convert(1, "mil", "rad"), 0.001)
+
+    def test_angle_aliases(self):
+        self.assertAlmostEqual(convert(1, "degree", "rad"), math.pi / 180)
+        self.assertAlmostEqual(convert(2, "degrees", "deg"), 2)
+        self.assertEqual(convert(1, "radian", "deg"), 180 / math.pi)
+        self.assertEqual(convert(1, "radians", "rad"), 1)
+        self.assertAlmostEqual(convert(1, "gradian", "deg"), 0.9)
+        self.assertAlmostEqual(convert(1, "gon", "grad"), 1)
+        self.assertAlmostEqual(convert(1, "revolution", "deg"), 360)
+        self.assertAlmostEqual(convert(1, "revolutions", "turn"), 1)
+        self.assertAlmostEqual(convert(1, "rev", "deg"), 360)
+        self.assertAlmostEqual(convert(1, "circle", "turn"), 1)
+        self.assertEqual(convert(1, "arc minute", "arcsec"), 60)
+        self.assertEqual(convert(2, "arc minutes", "arcsec"), 120)
+        self.assertEqual(convert(1, "arc second", "arcsec"), 1)
+        self.assertEqual(convert(1, "arc seconds", "arcmin"), 1 / 60)
+        self.assertAlmostEqual(convert(1, "mils", "mil"), 1)
+        self.assertAlmostEqual(convert(1, "angular mil", "mil"), 1)
+
+    def test_angle_is_case_insensitive(self):
+        self.assertAlmostEqual(convert(180, "DEG", "RAD"), math.pi)
+        self.assertAlmostEqual(convert(1, "TURN", "DEG"), 360)
+        self.assertAlmostEqual(convert(1, "Grad", "Deg"), 0.9)
+
+    def test_angle_category(self):
+        self.assertEqual(find_category("deg"), "angle")
+        self.assertEqual(find_category("rad"), "angle")
+        self.assertEqual(find_category("turn"), "angle")
+        self.assertEqual(find_category("mil"), "angle")
+        self.assertIn("deg", list_units("angle"))
+        self.assertIn("rad", list_units("angle"))
+        self.assertIn("turn", list_units("angle"))
+        self.assertIn("mil", list_units("angle"))
+        self.assertIn("angle:", list_units(None))
+
+    def test_angle_does_not_convert_to_other_categories(self):
+        with self.assertRaisesRegex(ValueError, "cannot convert angle"):
+            convert(1, "deg", "m")
+        with self.assertRaisesRegex(ValueError, "cannot convert length"):
+            convert(1, "km", "rad")
+
+    def test_negative_angle_rejected(self):
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-90, "deg", "rad")
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-1, "turn", "deg")
+
+    def test_angle_cli(self):
+        self.assertEqual(main(["180", "deg", "rad"]), 0)
+        self.assertEqual(main(["1", "turn", "deg"]), 0)
+        self.assertEqual(main(["1", "revolution", "grad"]), 0)
+        self.assertEqual(main(["--list-units", "angle"]), 0)
+
+    def test_angle_in_repl(self):
+        out = io.StringIO()
+        code = interactive_loop(
+            io.StringIO("180 deg rad\n1 turn grad\nquit\n"), out)
+        self.assertEqual(code, 0)
+        self.assertIn("180 deg = 3.141592654 rad", out.getvalue())
+        self.assertIn("1 turn = 400 grad", out.getvalue())
+
+
+class TonFixTest(unittest.TestCase):
+    def test_ton_is_the_us_short_ton(self):
+        # REGRESSION: "ton" used to map to "t" (the metric tonne,
+        # 1000 kg), so "1 ton lb" silently answered 2204.62 instead
+        # of 2000 — a US short ton is exactly 2000 lb.
+        self.assertEqual(convert(1, "ton", "lb"), 2000)
+        self.assertEqual(convert(1, "tons", "lb"), 2000)
+        self.assertEqual(convert(1, "ton", "kg"), 907.18474)
+        self.assertEqual(convert(1, "short ton", "lb"), 2000)
+        self.assertEqual(convert(1, "short tons", "kg"), 907.18474)
+        self.assertEqual(convert(1, "uston", "lb"), 2000)
+
+    def test_tonne_is_still_the_metric_tonne(self):
+        self.assertEqual(convert(1, "tonne", "kg"), 1000)
+        self.assertEqual(convert(1, "tonnes", "kg"), 1000)
+        self.assertEqual(convert(1, "t", "kg"), 1000)
+        self.assertNotEqual(convert(1, "ton", "kg"),
+                            convert(1, "tonne", "kg"))
+
+    def test_long_ton_is_2240_lb(self):
+        self.assertEqual(convert(1, "long ton", "lb"), 2240)
+        self.assertEqual(convert(1, "long tons", "lb"), 2240)
+        self.assertEqual(convert(1, "ukton", "kg"), 1016.0469088)
+        self.assertEqual(convert(1, "imperial ton", "lb"), 2240)
+
+    def test_ton_category(self):
+        self.assertEqual(find_category("uston"), "weight")
+        self.assertEqual(find_category("ukton"), "weight")
+        self.assertIn("uston", list_units("weight"))
+        self.assertIn("ukton", list_units("weight"))
+
+    def test_ton_cli(self):
+        self.assertEqual(main(["1", "ton", "lb"]), 0)
+        self.assertEqual(main(["1", "short ton", "kg"]), 0)
+        self.assertEqual(main(["1", "long ton", "lb"]), 0)
+
+
+class VersionTest(unittest.TestCase):
+    def test_version_is_1_9_0(self):
+        self.assertEqual(__version__, "1.9.0")
+        self.assertIn("angle", UNITS)
 
 
 class NegativeValuesTest(unittest.TestCase):

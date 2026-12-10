@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power.
+"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle.
 
 Usage:
     python convert.py <value> <from_unit> <to_unit>
@@ -22,6 +22,9 @@ Examples:
     python convert.py 1 BTU kJ       -> 1 BTU = 1.055055853 kJ
     python convert.py 1 hp kW        -> 1 hp = 0.745699872 kW
     python convert.py 12000 "BTU/h" W  -> 12000 BTU/h = 3516.852842 W
+    python convert.py 180 deg rad     -> 180 deg = 3.141592654 rad
+    python convert.py 1 turn deg      -> 1 turn = 360 deg
+    python convert.py 1 ton lb        -> 1 ton = 2000 lb
 
 Data units come in two families that must not be mixed up: decimal
 (SI) KB/MB/GB/... are powers of 1000, binary (IEC) KiB/MiB/GiB/...
@@ -34,9 +37,11 @@ import argparse
 import math
 import sys
 
+__version__ = "1.9.0"
+
 # Base-unit factors: value in unit * factor = value in base unit.
 # Base units: metre, square metre, kilogram, litre, second, metre/second,
-# byte, pascal, hertz, joule, watt.
+# byte, pascal, hertz, joule, watt, radian.
 UNITS = {
     "length": {
         "mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0,
@@ -47,9 +52,15 @@ UNITS = {
         "ha": 10000.0, "acre": 4046.8564224,
         "sqft": 0.09290304, "sqmi": 2589988.110336,
     },
+    # Weight, base kilogram. 1 lb = 0.45359237 kg and 1 oz =
+    # 0.028349523125 kg exactly (avoirdupois). A US short ton is
+    # 2000 lb = 907.18474 kg exactly, a UK long ton is 2240 lb =
+    # 1016.0469088 kg exactly, and a metric tonne is 1000 kg — three
+    # different units, so "ton" (US short ton) is NOT the tonne.
     "weight": {
         "mg": 1e-6, "g": 0.001, "kg": 1.0, "t": 1000.0,
         "oz": 0.028349523125, "lb": 0.45359237,
+        "uston": 907.18474, "ukton": 1016.0469088,
     },
     "volume": {
         "ml": 0.001, "l": 1.0,
@@ -118,6 +129,17 @@ UNITS = {
         "w": 1.0, "kw": 1000.0, "mw": 1000.0 ** 2, "gw": 1000.0 ** 3,
         "hp": 745.699872, "btu/h": 1055.05585262 / 3600.0,
     },
+    # Angle, base radian. 1 turn is a full circle: 360 deg, 400 grad,
+    # 2*pi rad, 6400 mil. 1 deg = 60 arcmin = 3600 arcsec. A grad
+    # (gon) is 1/400 of a turn, so 100 grad = 90 deg. A mil is the
+    # NATO angular mil, 1/6400 of a turn (2*pi/6400 rad) — not a
+    # milliradian (0.001 rad), which is a different, smaller unit.
+    "angle": {
+        "rad": 1.0, "deg": math.pi / 180.0, "grad": math.pi / 200.0,
+        "turn": 2.0 * math.pi,
+        "arcmin": math.pi / 10800.0, "arcsec": math.pi / 648000.0,
+        "mil": 2.0 * math.pi / 6400.0,
+    },
 }
 
 # Temperature is affine, not multiplicative, so it is handled separately.
@@ -150,10 +172,18 @@ ALIASES = {
     "squarefoot": "sqft", "squarefeet": "sqft",
     "ft2": "sqft", "squaremile": "sqmi", "squaremiles": "sqmi",
     "mi2": "sqmi",
-    # weight
+    # weight (normalise() strips spaces, so "short ton" lands on
+    # "shortton"). "ton" is the US short ton (2000 lb), NOT the
+    # metric tonne: it used to map to "t" (1000 kg), so "1 ton lb"
+    # silently answered 2204.62 instead of 2000. "tonne" still means
+    # the metric tonne (1000 kg).
     "milligram": "mg", "milligrams": "mg", "gram": "g", "grams": "g",
     "kilogram": "kg", "kilograms": "kg", "tonne": "t", "tonnes": "t",
-    "ton": "t", "tons": "t", "ounce": "oz", "ounces": "oz",
+    "ton": "uston", "tons": "uston",
+    "shortton": "uston", "shorttons": "uston",
+    "longton": "ukton", "longtons": "ukton",
+    "imperialton": "ukton", "imperialtons": "ukton",
+    "ounce": "oz", "ounces": "oz",
     "pound": "lb", "pounds": "lb",
     # volume
     "milliliter": "ml", "milliliters": "ml", "millilitre": "ml",
@@ -251,6 +281,18 @@ ALIASES = {
     "gigawatt": "gw", "gigawatts": "gw",
     "horsepower": "hp", "horsepowers": "hp",
     "btuperhour": "btu/h", "btusperhour": "btu/h",
+    # angle (normalise() lower-cases and strips spaces, so keys are
+    # spaceless: "arc minute" lands on "arcminute". "mil" is the
+    # canonical NATO angular mil, so only its plural needs an alias.)
+    "degree": "deg", "degrees": "deg",
+    "radian": "rad", "radians": "rad",
+    "gradian": "grad", "gradians": "grad", "gon": "grad", "gons": "grad",
+    "revolution": "turn", "revolutions": "turn",
+    "rev": "turn", "revs": "turn",
+    "circle": "turn", "circles": "turn",
+    "arcminute": "arcmin", "arcminutes": "arcmin",
+    "arcsecond": "arcsec", "arcseconds": "arcsec",
+    "mils": "mil", "angularmil": "mil", "angularmils": "mil",
 }
 
 
@@ -489,7 +531,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="convert.py",
         description=(
             "Offline unit converter for length, area, weight, volume, "
-            "temperature, time, speed, data, pressure, frequency, energy, and power."
+            "temperature, time, speed, data, pressure, frequency, energy, power, and angle."
         ),
     )
     parser.add_argument("value", nargs="?", type=float,
@@ -501,7 +543,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--list-units", nargs="?", const="__all__",
                         default=None, metavar="CATEGORY",
                         help="list units, optionally for one category "
-                             "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power)")
+                             "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle)")
     parser.add_argument("--interactive", action="store_true",
                         help="start an interactive session: one conversion "
                              "per line ('list', 'help', 'quit')")

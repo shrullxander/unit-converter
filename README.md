@@ -1,8 +1,8 @@
 # unit-converter
 
 Offline command-line unit converter for length, area, weight, volume, temperature,
-time, speed, data, pressure, frequency, energy, and power. Python 3.10+, standard library only, no network access, no
-dependencies to install.
+time, speed, data, pressure, frequency, energy, power, and angle. Python 3.10+, standard library only, no network access, no
+dependencies to install. Version 1.9.0.
 
 ## Usage
 
@@ -110,10 +110,25 @@ $ python convert.py 1 hp kW
 $ python convert.py 12000 "BTU/h" W
 12000 BTU/h = 3516.852842 W
 
+$ python convert.py 180 deg rad
+180 deg = 3.141592654 rad
+
+$ python convert.py 1 turn deg
+1 turn = 360 deg
+
+$ python convert.py 100 grad deg
+100 grad = 90 deg
+
+$ python convert.py 1 ton lb
+1 ton = 2000 lb
+
+$ python convert.py 1 tonne kg
+1 tonne = 1000 kg
+
 $ python convert.py --list-units
 length: mm, cm, m, km, in, ft, yd, mi
 area: cm2, m2, km2, ha, acre, sqft, sqmi
-weight: mg, g, kg, t, oz, lb
+weight: mg, g, kg, t, oz, lb, uston, ukton
 volume: ml, l, tsp, tbsp, cup, pt, qt, gal, floz
 time: s, sec, min, h, day, week
 speed: m/s, km/h, mph, kn, ft/s
@@ -122,6 +137,7 @@ pressure: pa, kpa, mpa, bar, mbar, hpa, atm, psi, mmhg, torr
 frequency: hz, khz, mhz, ghz, thz, rpm
 energy: j, kj, mj, gj, wh, kwh, cal, kcal, btu
 power: w, kw, mw, gw, hp, btu/h
+angle: rad, deg, grad, turn, arcmin, arcsec, mil
 temperature: c, f, k
 
 $ python convert.py --list-units area
@@ -147,6 +163,9 @@ energy: j, kj, mj, gj, wh, kwh, cal, kcal, btu
 
 $ python convert.py --list-units power
 power: w, kw, mw, gw, hp, btu/h
+
+$ python convert.py --list-units angle
+angle: rad, deg, grad, turn, arcmin, arcsec, mil
 ```
 
 Units are case-insensitive, and common full names work too
@@ -155,7 +174,8 @@ Units are case-insensitive, and common full names work too
 `pascals`, `atmospheres`, `pounds per square inch`,
 `millimeters of mercury`, `hertz`, `kilohertz`, `megahertz`,
 `revolutions per minute`, `joules`, `kilowatt-hours`, `calories`,
-`kilocalories`, `british thermal units`, ...).
+`kilocalories`, `british thermal units`, `degrees`, `radians`, `revolutions`,
+`arc minutes`, `short tons`, `long tons`, ...).
 Data units come in two families: decimal KB/MB/GB/... are powers of 1000,
 binary KiB/MiB/GiB/... are powers of 1024 — so `1 KB = 1000 B` but
 `1 KiB = 1024 B`, and the two convert between each other like any other pair.
@@ -175,7 +195,7 @@ error: unknown unit: 'parsec'
 | ----------- | ------------------------- |
 | Length      | mm, cm, **m**, km, in, ft, yd, mi |
 | Area        | cm2, **m2**, km2, ha, acre, sqft, sqmi |
-| Weight      | mg, g, **kg**, t, oz, lb |
+| Weight      | mg, g, **kg**, t, oz, lb, uston, ukton |
 | Volume      | ml, **l**, tsp, tbsp, cup, pt, qt, gal, floz |
 | Temperature | **c**, f, k |
 | Time        | **s**, min, h, day, week |
@@ -184,6 +204,8 @@ error: unknown unit: 'parsec'
 | Pressure    | **pa**, kpa, mpa, bar, mbar, hpa, atm, psi, mmhg, torr |
 | Frequency   | **hz**, khz, mhz, ghz, thz, rpm |
 | Energy      | **j**, kj, mj, gj, wh, kwh, cal, kcal, btu |
+| Power       | **w**, kw, mw, gw, hp, btu/h |
+| Angle       | **rad**, deg, grad, turn, arcmin, arcsec, mil |
 
 Reference factors (exact where the definition is exact):
 
@@ -191,7 +213,6 @@ Reference factors (exact where the definition is exact):
 - 1 ha = 10,000 m2, 1 acre = 4046.8564224 m2 (exact, international acre),
   1 sqft = 0.09290304 m2 and 1 sqmi = 2589988.110336 m2 (exact, from the
   international foot/mile above)
-- 1 lb = 0.45359237 kg, 1 oz = 0.028349523125 kg (exact, avoirdupois)
 - 1 gal (US) = 3.785411784 l, 1 qt = 0.946352946 l, 1 cup = 0.2365882365 l (exact, US customary)
 - Temperature: °F = °C × 9/5 + 32; K = °C + 273.15
 - 1 mph = 0.44704 m/s, 1 km/h = 1000/3600 m/s, 1 knot = 1852/3600 m/s
@@ -214,6 +235,15 @@ Reference factors (exact where the definition is exact):
   1 hp is the mechanical horsepower, 745.699872 W (exact); 1 BTU/h is
   the International Table BTU per hour, 1055.05585262/3600 W. Power and
   energy are different categories — `kW` does not convert to `kWh`.
+- Angle: 1 turn is a full circle — 360 deg, 400 grad, 2π rad, 6400 mil
+  (exact by definition). 1 deg = 60 arcmin = 3600 arcsec; 1 grad (gon)
+  is 1/400 of a turn, so 100 grad = 90 deg. A mil is the NATO angular
+  mil, 1/6400 of a turn — not a milliradian (0.001 rad).
+- Weight: 1 lb = 0.45359237 kg and 1 oz = 0.028349523125 kg (exact,
+  avoirdupois). `ton` is the US short ton, exactly 2000 lb =
+  907.18474 kg; `tonne` (`t`) is the metric tonne, 1000 kg; `ukton`
+  is the UK long ton, exactly 2240 lb = 1016.0469088 kg. They are three
+  different units — do not mix them up.
 
 ## Honest limits
 
@@ -240,7 +270,7 @@ Reference factors (exact where the definition is exact):
   because it is physically impossible. The same applies to negative
   values in every other category: a negative length, weight, or data
   size is rejected too — only temperatures can be negative.
-- **No currency.** Only the twelve categories above.
+- **No currency.** Only the thirteen categories above.
 - **Offline by design.** Nothing is fetched, logged, or sent anywhere.
 
 ## License
