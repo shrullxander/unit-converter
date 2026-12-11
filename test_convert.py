@@ -7,10 +7,11 @@ Covers every category (with exact reference values), the data units
 (decimal KB vs binary KiB), the pressure units (including the
 mmHg/torr distinction), the frequency units (Hz/kHz/MHz/GHz/THz/rpm),
 the energy units (J/kJ/MJ/GJ/Wh/kWh/cal/kcal/BTU), the power units
-(W/kW/MW/GW/hp/BTU/h), the angle units (rad/deg/grad/turn/arcmin/arcsec/mil),
-the US short ton / UK long ton / metric tonne distinction, the negative-value
+(W/kW/MW/GW/hp/BTU/h), the angle units (rad/deg/grad/turn/arcmin/arcsec/mil), the bit units
+(bit/kbit/Mbit/.../kibit/Mibit/...) in the data category, the US short
+ton / UK long ton / metric tonne distinction, the negative-value
 rejection for non-temperature categories, and the error paths (unknown
-unit, cross-category, overflow, below absolute zero).
+unit, cross-category, overflow, below absolute zero, non-numeric value).
 """
 
 import contextlib
@@ -88,6 +89,115 @@ class DataUnitsTest(unittest.TestCase):
         self.assertEqual(convert(0, "GB", "B"), 0)
         self.assertAlmostEqual(convert(1.5, "MB", "KB"), 1500)
         self.assertAlmostEqual(convert(512, "B", "KiB"), 0.5)
+
+
+class BitUnitsTest(unittest.TestCase):
+    def test_one_byte_is_eight_bits(self):
+        self.assertEqual(convert(8, "bit", "B"), 1)
+        self.assertEqual(convert(1, "B", "bit"), 8)
+        self.assertEqual(convert(0, "bit", "B"), 0)
+        self.assertAlmostEqual(convert(1, "bit", "B"), 0.125)
+
+    def test_decimal_bit_units_are_byte_units_over_eight(self):
+        # Decimal bits are powers of 1000, like the decimal bytes.
+        self.assertEqual(convert(1, "kbit", "B"), 125)
+        self.assertEqual(convert(1, "Mbit", "B"), 125_000)
+        self.assertEqual(convert(1, "Gbit", "B"), 125_000_000)
+        self.assertEqual(convert(1, "Tbit", "B"), 125_000_000_000)
+        self.assertEqual(convert(1, "Pbit", "B"), 125_000_000_000_000)
+        self.assertEqual(convert(1, "Ebit", "B"), 125_000_000_000_000_000)
+        self.assertEqual(convert(1, "kbit", "bit"), 1000)
+        self.assertEqual(convert(1, "Mbit", "kbit"), 1000)
+        self.assertEqual(convert(1, "Gbit", "Mbit"), 1000)
+
+    def test_binary_bit_units_are_byte_units_over_eight(self):
+        # Binary bits are powers of 1024, like the binary bytes.
+        self.assertEqual(convert(1, "kibit", "B"), 128)
+        self.assertEqual(convert(1, "Mibit", "B"), 131_072)
+        self.assertEqual(convert(1, "Gibit", "B"), 134_217_728)
+        self.assertEqual(convert(1, "Tibit", "B"), 137_438_953_472)
+        self.assertEqual(convert(1, "Pibit", "B"), 140_737_488_355_328)
+        self.assertEqual(convert(1, "Eibit", "B"),
+                         144_115_188_075_855_872)
+        self.assertEqual(convert(1, "kibit", "bit"), 1024)
+        self.assertEqual(convert(1, "Mibit", "kibit"), 1024)
+        self.assertEqual(convert(1, "Gibit", "Mibit"), 1024)
+
+    def test_decimal_and_binary_bits_differ(self):
+        # Same split as the byte units: 1 Mbit != 1 Mibit.
+        self.assertNotEqual(convert(1, "Mbit", "B"),
+                            convert(1, "Mibit", "B"))
+        self.assertAlmostEqual(convert(1, "Mibit", "Mbit"),
+                               1_048_576 / 1_000_000)
+
+    def test_bits_convert_to_bytes_and_back(self):
+        # 1 KB = 8 kbit, 1 KiB = 8 kibit — the byte/bit bridge.
+        self.assertEqual(convert(1, "KB", "kbit"), 8)
+        self.assertEqual(convert(1, "KiB", "kibit"), 8)
+        self.assertEqual(convert(1, "MB", "Mbit"), 8)
+        self.assertAlmostEqual(convert(1, "MiB", "Mbit"), 8.388608)
+        self.assertEqual(convert(100, "Mbit", "KB"), 12500)
+        self.assertAlmostEqual(convert(1, "Gbit", "MB"), 125)
+
+    def test_bit_aliases(self):
+        self.assertEqual(convert(8, "bits", "B"), 1)
+        self.assertEqual(convert(1, "kilobit", "B"), 125)
+        self.assertEqual(convert(2, "kilobits", "kbit"), 2)
+        self.assertEqual(convert(1, "megabit", "kbit"), 1000)
+        self.assertEqual(convert(1, "megabits", "Mbit"), 1)
+        self.assertEqual(convert(1, "gigabits", "Mbit"), 1000)
+        self.assertEqual(convert(1, "terabit", "Gbit"), 1000)
+        self.assertEqual(convert(1, "petabits", "Tbit"), 1000)
+        self.assertEqual(convert(1, "exabit", "Pbit"), 1000)
+        self.assertEqual(convert(1, "kibibit", "B"), 128)
+        self.assertEqual(convert(1, "kibibits", "kibit"), 1)
+        self.assertEqual(convert(1, "mebibit", "kibit"), 1024)
+        self.assertEqual(convert(1, "mebibits", "Mibit"), 1)
+        self.assertEqual(convert(1, "gibibit", "Mibit"), 1024)
+        self.assertEqual(convert(1, "tebibit", "Gibit"), 1024)
+        self.assertEqual(convert(1, "pebibit", "Tibit"), 1024)
+        self.assertEqual(convert(1, "exbibit", "Pibit"), 1024)
+
+    def test_bits_are_case_insensitive(self):
+        self.assertEqual(convert(8, "BIT", "B"), 1)
+        self.assertEqual(convert(1, "mbit", "b"), 125_000)
+        self.assertEqual(convert(1, "MBIT", "KB"), 125)
+        self.assertEqual(convert(1, "Kibit", "B"), 128)
+
+    def test_bit_category(self):
+        self.assertEqual(find_category("bit"), "data")
+        self.assertEqual(find_category("mbit"), "data")
+        self.assertEqual(find_category("kibit"), "data")
+        self.assertIn("bit", list_units("data"))
+        self.assertIn("mbit", list_units("data"))
+        self.assertIn("kibit", list_units("data"))
+
+    def test_bits_do_not_convert_to_other_categories(self):
+        with self.assertRaisesRegex(ValueError, "cannot convert data"):
+            convert(1, "Mbit", "km")
+        with self.assertRaisesRegex(ValueError, "cannot convert length"):
+            convert(1, "km", "bit")
+
+    def test_negative_bits_rejected(self):
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-1, "bit", "B")
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-100, "Mbit", "KB")
+
+    def test_bit_cli(self):
+        self.assertEqual(main(["8", "bit", "B"]), 0)
+        self.assertEqual(main(["100", "Mbit", "KB"]), 0)
+        self.assertEqual(main(["1", "MiB", "Mbit"]), 0)
+        self.assertEqual(main(["--list-units", "data"]), 0)
+
+    def test_bits_in_repl(self):
+        out = io.StringIO()
+        code = interactive_loop(
+            io.StringIO("8 bit B\n100 Mbit KB\n1 MiB Mbit\nquit\n"), out)
+        self.assertEqual(code, 0)
+        self.assertIn("8 bit = 1 B", out.getvalue())
+        self.assertIn("100 Mbit = 12500 KB", out.getvalue())
+        self.assertIn("1 MiB = 8.388608 Mbit", out.getvalue())
 
 
 class PressureTest(unittest.TestCase):
@@ -479,9 +589,10 @@ class TonFixTest(unittest.TestCase):
 
 
 class VersionTest(unittest.TestCase):
-    def test_version_is_1_9_0(self):
-        self.assertEqual(__version__, "1.9.0")
+    def test_version_is_1_10_0(self):
+        self.assertEqual(__version__, "1.10.0")
         self.assertIn("angle", UNITS)
+        self.assertIn("bit", UNITS["data"])
 
 
 class NegativeValuesTest(unittest.TestCase):
@@ -534,6 +645,23 @@ class RegressionTest(unittest.TestCase):
         self.assertEqual(main(["1", "KB", "km"]), 2)
         self.assertEqual(main(["--list-units", "data"]), 0)
         self.assertEqual(main(["--list-units", "bogus"]), 2)
+
+    def test_non_numeric_value_returns_2_with_clean_error(self):
+        # REGRESSION: with argparse type=float on the value argument,
+        # "convert.py abc km mi" raised SystemExit(2) with argparse's
+        # usage dump instead of main() returning 2 with the tool's
+        # one-line "error: ..." message like every other failure.
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(main(["abc", "km", "mi"]), 2)
+        self.assertIn("error: invalid value: 'abc' is not a number",
+                      err.getvalue())
+        # ... while genuinely numeric spellings still work, and
+        # "nan"/"inf" still fail cleanly via convert()'s finite check.
+        self.assertEqual(main(["1.5e3", "km", "m"]), 0)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["nan", "km", "mi"]), 2)
+            self.assertEqual(main(["inf", "km", "mi"]), 2)
 
     def test_singular_meter_per_second_alias(self):
         # "meters per second" worked but the singular "meter per second"

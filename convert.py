@@ -15,6 +15,8 @@ Examples:
     python convert.py 100 km/h m/s   -> 100 km/h = 27.77777778 m/s
     python convert.py 1 KiB B        -> 1 KiB = 1024 B
     python convert.py 1 MB KB        -> 1 MB = 1000 KB
+    python convert.py 8 bit B        -> 8 bit = 1 B
+    python convert.py 100 Mbit KB    -> 100 Mbit = 12500 KB
     python convert.py 1 atm kPa      -> 1 atm = 101.325 kPa
     python convert.py 1 MHz kHz      -> 1 MHz = 1000 kHz
     python convert.py 3600 rpm Hz    -> 3600 rpm = 60 Hz
@@ -28,7 +30,10 @@ Examples:
 
 Data units come in two families that must not be mixed up: decimal
 (SI) KB/MB/GB/... are powers of 1000, binary (IEC) KiB/MiB/GiB/...
-are powers of 1024. 1 KB = 1000 B but 1 KiB = 1024 B.
+are powers of 1024. 1 KB = 1000 B but 1 KiB = 1024 B. Bit units
+(bit, kbit/Mbit/..., kibit/Mibit/...) live in the same category:
+1 byte = 8 bits, so 1 Mbit = 125,000 B and 1 Mibit = 131,072 B —
+handy for network speeds, which are quoted in bits, not bytes.
 
 Python 3.10+, standard library only, no network access.
 """
@@ -37,7 +42,7 @@ import argparse
 import math
 import sys
 
-__version__ = "1.9.0"
+__version__ = "1.10.0"
 
 # Base-unit factors: value in unit * factor = value in base unit.
 # Base units: metre, square metre, kilogram, litre, second, metre/second,
@@ -84,12 +89,24 @@ UNITS = {
     # and convert between each other exactly like any other pair here.
     # (Keys are lowercase because normalise() lower-cases input, so
     # "KB", "kb", "Kb" and "KiB", "kib" all land on these.)
+    # Bit units share the category, with 1 byte = 8 bits: a decimal
+    # bit unit is its byte sibling divided by 8 (1 kbit = 1000/8 =
+    # 125 B, 1 Mbit = 125,000 B) and a binary one likewise (1 kibit =
+    # 1024/8 = 128 B, 1 Mibit = 131,072 B). Written as powers over 8
+    # so the decimal/binary relationship stays exact and obvious.
     "data": {
         "b": 1.0,
         "kb": 1000.0, "mb": 1000.0 ** 2, "gb": 1000.0 ** 3,
         "tb": 1000.0 ** 4, "pb": 1000.0 ** 5, "eb": 1000.0 ** 6,
         "kib": 1024.0, "mib": 1024.0 ** 2, "gib": 1024.0 ** 3,
         "tib": 1024.0 ** 4, "pib": 1024.0 ** 5, "eib": 1024.0 ** 6,
+        "bit": 1.0 / 8.0,
+        "kbit": 1000.0 / 8.0, "mbit": 1000.0 ** 2 / 8.0,
+        "gbit": 1000.0 ** 3 / 8.0, "tbit": 1000.0 ** 4 / 8.0,
+        "pbit": 1000.0 ** 5 / 8.0, "ebit": 1000.0 ** 6 / 8.0,
+        "kibit": 1024.0 / 8.0, "mibit": 1024.0 ** 2 / 8.0,
+        "gibit": 1024.0 ** 3 / 8.0, "tibit": 1024.0 ** 4 / 8.0,
+        "pibit": 1024.0 ** 5 / 8.0, "eibit": 1024.0 ** 6 / 8.0,
     },
     # Pressure, base pascal. 1 bar = 100,000 Pa and 1 atm = 101,325 Pa
     # exactly; 1 psi = 6,894.757293168 Pa exactly (1 lbf/in^2).
@@ -230,6 +247,22 @@ ALIASES = {
     "tebibyte": "tib", "tebibytes": "tib",
     "pebibyte": "pib", "pebibytes": "pib",
     "exbibyte": "eib", "exbibytes": "eib",
+    # Bit units: same decimal/binary split as the byte units, with
+    # 1 byte = 8 bits. ("bit" itself is canonical, so only its plural
+    # and the full names need aliases.)
+    "bits": "bit",
+    "kilobit": "kbit", "kilobits": "kbit",
+    "megabit": "mbit", "megabits": "mbit",
+    "gigabit": "gbit", "gigabits": "gbit",
+    "terabit": "tbit", "terabits": "tbit",
+    "petabit": "pbit", "petabits": "pbit",
+    "exabit": "ebit", "exabits": "ebit",
+    "kibibit": "kibit", "kibibits": "kibit",
+    "mebibit": "mibit", "mebibits": "mibit",
+    "gibibit": "gibit", "gibibits": "gibit",
+    "tebibit": "tibit", "tebibits": "tibit",
+    "pebibit": "pibit", "pebibits": "pibit",
+    "exbibit": "eibit", "exbibits": "eibit",
     # pressure (normalise() lower-cases and strips spaces, so keys are
     # spaceless: "pounds per square inch" lands on "poundspersquareinch")
     "pascal": "pa", "pascals": "pa",
@@ -534,7 +567,14 @@ def build_parser() -> argparse.ArgumentParser:
             "temperature, time, speed, data, pressure, frequency, energy, power, and angle."
         ),
     )
-    parser.add_argument("value", nargs="?", type=float,
+    # "value" is deliberately a plain string, NOT type=float: with
+    # type=float argparse rejects a non-numeric value by raising
+    # SystemExit(2) with its own usage dump, instead of main()
+    # returning 2 with the tool's one-line "error: ..." message like
+    # every other failure — so `convert.py abc km mi` crashed out of
+    # main() rather than failing cleanly. Parsing it here keeps the
+    # exit code and the message format consistent.
+    parser.add_argument("value", nargs="?",
                         help="numeric value to convert")
     parser.add_argument("from_unit", nargs="?",
                         help="unit to convert from, e.g. km")
@@ -588,12 +628,19 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        result = convert(args.value, args.from_unit, args.to_unit)
+        value = float(args.value)
+    except ValueError:
+        print(f"error: invalid value: {args.value!r} is not a number",
+              file=sys.stderr)
+        return 2
+
+    try:
+        result = convert(value, args.from_unit, args.to_unit)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    print(f"{format_number(args.value)} {args.from_unit} = "
+    print(f"{format_number(value)} {args.from_unit} = "
           f"{format_number(result)} {args.to_unit}")
     return 0
 

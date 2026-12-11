@@ -2,7 +2,7 @@
 
 Offline command-line unit converter for length, area, weight, volume, temperature,
 time, speed, data, pressure, frequency, energy, power, and angle. Python 3.10+, standard library only, no network access, no
-dependencies to install. Version 1.9.0.
+dependencies to install. Version 1.10.0.
 
 ## Usage
 
@@ -77,6 +77,15 @@ $ python convert.py 1 MB KB
 $ python convert.py 1 MB MiB
 1 MB = 0.9536743164 MiB
 
+$ python convert.py 8 bit B
+8 bit = 1 B
+
+$ python convert.py 100 Mbit KB
+100 Mbit = 12500 KB
+
+$ python convert.py 1 MiB Mbit
+1 MiB = 8.388608 Mbit
+
 $ python convert.py 1 atm kPa
 1 atm = 101.325 kPa
 
@@ -132,7 +141,7 @@ weight: mg, g, kg, t, oz, lb, uston, ukton
 volume: ml, l, tsp, tbsp, cup, pt, qt, gal, floz
 time: s, sec, min, h, day, week
 speed: m/s, km/h, mph, kn, ft/s
-data: b, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib
+data: b, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib, bit, kbit, mbit, gbit, tbit, pbit, ebit, kibit, mibit, gibit, tibit, pibit, eibit
 pressure: pa, kpa, mpa, bar, mbar, hpa, atm, psi, mmhg, torr
 frequency: hz, khz, mhz, ghz, thz, rpm
 energy: j, kj, mj, gj, wh, kwh, cal, kcal, btu
@@ -147,7 +156,7 @@ $ python convert.py --list-units speed
 speed: m/s, km/h, mph, kn, ft/s
 
 $ python convert.py --list-units data
-data: b, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib
+data: b, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib, bit, kbit, mbit, gbit, tbit, pbit, ebit, kibit, mibit, gibit, tibit, pibit, eibit
 
 $ python convert.py --list-units temperature
 temperature: c, f, k
@@ -170,8 +179,8 @@ angle: rad, deg, grad, turn, arcmin, arcsec, mil
 
 Units are case-insensitive, and common full names work too
 (`kilometers`, `pounds`, `hectares`, `square feet`, `miles per hour`,
-`knots`, `celsius`, `fahrenheit`, `kelvin`, `kilobytes`, `kibibytes`,
-`pascals`, `atmospheres`, `pounds per square inch`,
+`knots`, `celsius`, `fahrenheit`, `kelvin`, `kilobytes`, `kibibytes`, `bits`, `kilobits`, `megabits`,
+`kibibits`, `mebibits`, `pascals`, `atmospheres`, `pounds per square inch`,
 `millimeters of mercury`, `hertz`, `kilohertz`, `megahertz`,
 `revolutions per minute`, `joules`, `kilowatt-hours`, `calories`,
 `kilocalories`, `british thermal units`, `degrees`, `radians`, `revolutions`,
@@ -179,6 +188,9 @@ Units are case-insensitive, and common full names work too
 Data units come in two families: decimal KB/MB/GB/... are powers of 1000,
 binary KiB/MiB/GiB/... are powers of 1024 — so `1 KB = 1000 B` but
 `1 KiB = 1024 B`, and the two convert between each other like any other pair.
+Bit units live in the same category, with 1 byte = 8 bits: `1 Mbit =
+125,000 B` and `1 Mibit = 131,072 B`, so network speeds quoted in
+megabits convert straight to bytes (`100 Mbit = 12500 KB`).
 Errors exit with code 2 and a one-line message on stderr:
 
 ```bash
@@ -200,7 +212,7 @@ error: unknown unit: 'parsec'
 | Temperature | **c**, f, k |
 | Time        | **s**, min, h, day, week |
 | Speed       | **m/s**, km/h, mph, kn, ft/s |
-| Data        | **b**, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib |
+| Data        | **b**, kb, mb, gb, tb, pb, eb, kib, mib, gib, tib, pib, eib, bit, kbit, mbit, gbit, tbit, pbit, ebit, kibit, mibit, gibit, tibit, pibit, eibit |
 | Pressure    | **pa**, kpa, mpa, bar, mbar, hpa, atm, psi, mmhg, torr |
 | Frequency   | **hz**, khz, mhz, ghz, thz, rpm |
 | Energy      | **j**, kj, mj, gj, wh, kwh, cal, kcal, btu |
@@ -218,7 +230,9 @@ Reference factors (exact where the definition is exact):
 - 1 mph = 0.44704 m/s, 1 km/h = 1000/3600 m/s, 1 knot = 1852/3600 m/s
   (exact, from the international mile/foot and the nautical mile above)
 - Data: decimal KB = 1000 B, MB = 1000² B, ...; binary KiB = 1024 B,
-  MiB = 1024² B, ... (exact). There are no bit units — only bytes.
+  MiB = 1024² B, ... (exact). Bit units are their byte siblings
+  divided by 8: 1 kbit = 125 B, 1 Mbit = 125,000 B, 1 kibit = 128 B,
+  1 Mibit = 131,072 B (exact), so 1 KB = 8 kbit and 1 KiB = 8 kibit.
 - Pressure: 1 atm = 101,325 Pa and 1 bar = 100,000 Pa (exact);
   1 psi = 6,894.757293168 Pa (exact, from 1 lbf/in²). mmHg and torr
   are kept separate on purpose: 1 mmHg is the conventional
