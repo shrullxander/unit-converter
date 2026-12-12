@@ -5,6 +5,7 @@ Usage:
     python convert.py <value> <from_unit> <to_unit>
     python convert.py --list-units [category]
     python convert.py --interactive
+    python convert.py 1 km mi --precision 2   -> 1.00 km = 0.62 mi
     python convert.py --help
 
 Examples:
@@ -42,7 +43,7 @@ import argparse
 import math
 import sys
 
-__version__ = "1.10.0"
+__version__ = "1.11.0"
 
 # Base-unit factors: value in unit * factor = value in base unit.
 # Base units: metre, square metre, kilogram, litre, second, metre/second,
@@ -427,10 +428,20 @@ def _finite(result: float, value: float, from_unit: str, to_unit: str) -> float:
     return result
 
 
-def format_number(value: float) -> str:
+def format_number(value: float, precision: int | None = None) -> str:
     """Compact display: up to 10 significant digits, no trailing zeros,
     scientific notation for very small/large values (so 1 mm in miles
-    shows 6.213711922e-07 instead of rounding to 0)."""
+    shows 6.213711922e-07 instead of rounding to 0).
+
+    With precision (from --precision N), fixed-point with exactly N
+    decimal places instead — including trailing zeros, and a result
+    that rounds to zero never shows a minus sign ("-0.00").
+    """
+    if precision is not None:
+        text = f"{value:.{precision}f}"
+        if float(text) == 0:
+            text = text.lstrip("-")
+        return text
     if value == 0:
         return "0"
     return f"{value:.10g}"
@@ -500,7 +511,7 @@ def parse_repl_conversion(text: str) -> tuple[float, str, str]:
     )
 
 
-def interactive_loop(in_stream=None, out_stream=None) -> int:
+def interactive_loop(in_stream=None, out_stream=None, precision=None) -> int:
     """Read-Eval-Print loop: one conversion per line, until quit/EOF.
 
     Each line is "<value> <from_unit> <to_unit>", exactly like the
@@ -555,8 +566,9 @@ def interactive_loop(in_stream=None, out_stream=None) -> int:
         except ValueError as exc:
             print(f"error: {exc}", file=outstream)
             continue
-        print(f"{format_number(value)} {from_unit} = "
-              f"{format_number(result)} {to_unit}", file=outstream)
+        print(f"{format_number(value, precision)} {from_unit} = "
+              f"{format_number(result, precision)} {to_unit}",
+              file=outstream)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -584,6 +596,13 @@ def build_parser() -> argparse.ArgumentParser:
                         default=None, metavar="CATEGORY",
                         help="list units, optionally for one category "
                              "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle)")
+    parser.add_argument("--precision", metavar="N", default=None,
+                        help="decimal places in the output, 0-15 "
+                             "(default: up to 10 significant digits); "
+                             "also applies inside --interactive")
+    parser.add_argument("--version", action="version",
+                        version=f"%(prog)s {__version__}",
+                        help="show the version and exit")
     parser.add_argument("--interactive", action="store_true",
                         help="start an interactive session: one conversion "
                              "per line ('list', 'help', 'quit')")
@@ -594,6 +613,21 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    # --precision is parsed here (not type=int) so a bad value fails
+    # with the tool's one-line error and return 2, like a bad value.
+    precision = None
+    if args.precision is not None:
+        try:
+            precision = int(args.precision)
+        except ValueError:
+            print(f"error: invalid --precision {args.precision!r}: "
+                  "not a whole number", file=sys.stderr)
+            return 2
+        if not 0 <= precision <= 15:
+            print(f"error: --precision must be between 0 and 15, "
+                  f"not {precision}", file=sys.stderr)
+            return 2
+
     if args.interactive:
         # --interactive is a mode of its own: combining it with a
         # conversion or --list-units used to silently ignore the other
@@ -603,7 +637,7 @@ def main(argv: list[str] | None = None) -> int:
             print("error: --interactive cannot be combined with a "
                   "conversion or --list-units", file=sys.stderr)
             return 2
-        return interactive_loop()
+        return interactive_loop(precision=precision)
 
     if args.list_units is not None:
         # Same silent-ignore bug the other way round: "convert.py 1 km
@@ -613,6 +647,11 @@ def main(argv: list[str] | None = None) -> int:
                 or args.to_unit is not None):
             print("error: --list-units cannot be combined with a "
                   "conversion", file=sys.stderr)
+            return 2
+        if precision is not None:
+            print("error: --precision cannot be combined with "
+                  "--list-units (there is no number to format)",
+                  file=sys.stderr)
             return 2
         try:
             print(list_units(args.list_units))
@@ -640,8 +679,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    print(f"{format_number(value)} {args.from_unit} = "
-          f"{format_number(result)} {args.to_unit}")
+    print(f"{format_number(value, precision)} {args.from_unit} = "
+          f"{format_number(result, precision)} {args.to_unit}")
     return 0
 
 

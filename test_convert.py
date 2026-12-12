@@ -589,8 +589,8 @@ class TonFixTest(unittest.TestCase):
 
 
 class VersionTest(unittest.TestCase):
-    def test_version_is_1_10_0(self):
-        self.assertEqual(__version__, "1.10.0")
+    def test_version_is_1_11_0(self):
+        self.assertEqual(__version__, "1.11.0")
         self.assertIn("angle", UNITS)
         self.assertIn("bit", UNITS["data"])
 
@@ -804,6 +804,60 @@ class InteractiveTest(unittest.TestCase):
             self.assertEqual(main(["1", "km", "mi", "--list-units"]), 2)
             self.assertEqual(
                 main(["--list-units", "data", "1", "km", "mi"]), 2)
+
+
+class PrecisionTest(unittest.TestCase):
+    def run_main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_precision_fixed_decimal_places(self):
+        code, out, _ = self.run_main(["1", "km", "mi", "--precision", "2"])
+        self.assertEqual((code, out.strip()), (0, "1.00 km = 0.62 mi"))
+        code, out, _ = self.run_main(["1", "km", "mi", "--precision", "0"])
+        self.assertEqual(out.strip(), "1 km = 1 mi")
+        code, out, _ = self.run_main(
+            ["2.5", "kg", "lb", "--precision", "4"])
+        self.assertEqual(out.strip(), "2.5000 kg = 5.5116 lb")
+
+    def test_precision_format_number(self):
+        self.assertEqual(format_number(0.6213711922, 2), "0.62")
+        self.assertEqual(format_number(32, 2), "32.00")
+        # A tiny negative rounding to zero must not show "-0.00".
+        self.assertEqual(format_number(-0.0001, 2), "0.00")
+        self.assertEqual(format_number(-40, 1), "-40.0")
+
+    def test_precision_rejects_bad_values(self):
+        for bad in ("-1", "16", "abc", "1.5"):
+            code, _, err = self.run_main(
+                ["1", "km", "mi", "--precision", bad])
+            self.assertEqual(code, 2, bad)
+            self.assertIn("--precision", err)
+
+    def test_precision_with_list_units_rejected(self):
+        code, _, err = self.run_main(
+            ["--list-units", "data", "--precision", "2"])
+        self.assertEqual(code, 2)
+        self.assertIn("--precision cannot be combined", err)
+
+    def test_precision_applies_in_repl(self):
+        out = io.StringIO()
+        code = interactive_loop(io.StringIO("1 km mi\nquit\n"), out,
+                                precision=3)
+        self.assertEqual(code, 0)
+        self.assertIn("1.000 km = 0.621 mi", out.getvalue())
+
+    def test_version_flag(self):
+        # REGRESSION: __version__ existed but --version was an
+        # unrecognized argument (argparse usage dump, exit 2).
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit) as ctx:
+                main(["--version"])
+        self.assertEqual(ctx.exception.code, 0)
+        self.assertIn(__version__, out.getvalue())
 
 
 if __name__ == "__main__":

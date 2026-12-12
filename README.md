@@ -2,7 +2,7 @@
 
 Offline command-line unit converter for length, area, weight, volume, temperature,
 time, speed, data, pressure, frequency, energy, power, and angle. Python 3.10+, standard library only, no network access, no
-dependencies to install. Version 1.10.0.
+dependencies to install. Version 1.11.0.
 
 ## Usage
 
@@ -10,8 +10,14 @@ dependencies to install. Version 1.10.0.
 python convert.py <value> <from_unit> <to_unit>
 python convert.py --list-units [category]
 python convert.py --interactive
+python convert.py 1 km mi --precision 2   # 1.00 km = 0.62 mi
+python convert.py --version
 python convert.py --help
 ```
+
+`--precision N` (0–15) prints both numbers with exactly N decimal
+places instead of the default up-to-10-significant-digits format; it
+also applies inside `--interactive`.
 
 `--interactive` starts a session: one conversion per line, `list
 [category]` to see the units, `help` for a reminder, `quit` (or Ctrl+D)
