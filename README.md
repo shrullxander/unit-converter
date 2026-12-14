@@ -1,8 +1,8 @@
 # unit-converter
 
 Offline command-line unit converter for length, area, weight, volume, temperature,
-time, speed, data, pressure, frequency, energy, power, and angle. Python 3.10+, standard library only, no network access, no
-dependencies to install. Version 1.11.0.
+time, speed, data, pressure, frequency, energy, power, angle, torque, and density. Python 3.10+, standard library only, no network access, no
+dependencies to install. Version 1.13.0.
 
 ## Usage
 
@@ -140,6 +140,21 @@ $ python convert.py 1 ton lb
 $ python convert.py 1 tonne kg
 1 tonne = 1000 kg
 
+$ python convert.py 100 Nm lbf-ft
+100 Nm = 73.75621493 lbf-ft
+
+$ python convert.py 1 lbf-ft Nm
+1 lbf-ft = 1.355817948 Nm
+
+$ python convert.py 1 g/cm3 kg/m3
+1 g/cm3 = 1000 kg/m3
+
+$ python convert.py 1000 kg/m3 lb/ft3
+1000 kg/m3 = 62.42796058 lb/ft3
+
+$ python convert.py 0 "°C" "°F"
+0 °C = 32 °F
+
 $ python convert.py --list-units
 length: mm, cm, m, km, in, ft, yd, mi
 area: cm2, m2, km2, ha, acre, sqft, sqmi
@@ -153,6 +168,8 @@ frequency: hz, khz, mhz, ghz, thz, rpm
 energy: j, kj, mj, gj, wh, kwh, cal, kcal, btu
 power: w, kw, mw, gw, hp, btu/h
 angle: rad, deg, grad, turn, arcmin, arcsec, mil
+torque: nm, knm, ncm, lbf-ft, lbf-in, kgf-m, ozf-in
+density: kg/m3, g/cm3, g/ml, kg/l, g/l, mg/l, t/m3, lb/ft3, lb/in3, lb/gal, oz/gal
 temperature: c, f, k
 
 $ python convert.py --list-units area
@@ -181,6 +198,12 @@ power: w, kw, mw, gw, hp, btu/h
 
 $ python convert.py --list-units angle
 angle: rad, deg, grad, turn, arcmin, arcsec, mil
+
+$ python convert.py --list-units torque
+torque: nm, knm, ncm, lbf-ft, lbf-in, kgf-m, ozf-in
+
+$ python convert.py --list-units density
+density: kg/m3, g/cm3, g/ml, kg/l, g/l, mg/l, t/m3, lb/ft3, lb/in3, lb/gal, oz/gal
 ```
 
 Units are case-insensitive, and common full names work too
@@ -190,7 +213,9 @@ Units are case-insensitive, and common full names work too
 `millimeters of mercury`, `hertz`, `kilohertz`, `megahertz`,
 `revolutions per minute`, `joules`, `kilowatt-hours`, `calories`,
 `kilocalories`, `british thermal units`, `degrees`, `radians`, `revolutions`,
-`arc minutes`, `short tons`, `long tons`, ...).
+`arc minutes`, `short tons`, `long tons`, `newton meters`, `pound-feet`,
+`foot-pounds`, `inch pounds`, `kg/m³`, `g/cc`, `pounds per cubic foot`,
+`degrees celsius`, `°C`, `°F`, ...).
 Data units come in two families: decimal KB/MB/GB/... are powers of 1000,
 binary KiB/MiB/GiB/... are powers of 1024 — so `1 KB = 1000 B` but
 `1 KiB = 1024 B`, and the two convert between each other like any other pair.
@@ -224,6 +249,8 @@ error: unknown unit: 'parsec'
 | Energy      | **j**, kj, mj, gj, wh, kwh, cal, kcal, btu |
 | Power       | **w**, kw, mw, gw, hp, btu/h |
 | Angle       | **rad**, deg, grad, turn, arcmin, arcsec, mil |
+| Torque      | **nm**, knm, ncm, lbf-ft, lbf-in, kgf-m, ozf-in |
+| Density     | **kg/m3**, g/cm3, g/ml, kg/l, g/l, mg/l, t/m3, lb/ft3, lb/in3, lb/gal, oz/gal |
 
 Reference factors (exact where the definition is exact):
 
@@ -259,6 +286,22 @@ Reference factors (exact where the definition is exact):
   (exact by definition). 1 deg = 60 arcmin = 3600 arcsec; 1 grad (gon)
   is 1/400 of a turn, so 100 grad = 90 deg. A mil is the NATO angular
   mil, 1/6400 of a turn — not a milliradian (0.001 rad).
+- Torque: 1 lbf is the pound-force — one avoirdupois pound
+  (0.45359237 kg) under standard gravity (9.80665 m/s²), i.e.
+  4.4482216152605 N exactly — so with 1 ft = 0.3048 m and
+  1 in = 0.0254 m, 1 lbf-ft = 1.3558179483314004 Nm and
+  1 lbf-in = 0.1129848290276167 Nm (exact); 1 ozf-in is a sixteenth
+  of a lbf-in. 1 kgf-m = 9.80665 Nm exactly. Torque has the same
+  dimensions as energy but is its own category: `Nm` does not
+  convert to `J`.
+- Density: 1 g/cm3 = 1 g/ml = 1 kg/l = 1 t/m3 = 1000 kg/m3 and
+  1 g/l = 1 kg/m3 (exact powers of ten; 1 ml is exactly 1 cm3). The
+  imperial units derive from the exact definitions 1 lb =
+  0.45359237 kg, 1 ft = 0.3048 m, 1 in = 0.0254 m and 1 US gal =
+  3.785411784 l, so 1 lb/ft3 = 16.01846337 kg/m3 and 1 lb/gal =
+  119.8264273 kg/m3. `oz` in `oz/gal` is the avoirdupois ounce (a
+  mass, 1/16 lb), not the fluid ounce, so 16 oz/gal = 1 lb/gal.
+  Density is its own category: `kg/m3` does not convert to `kg`.
 - Weight: 1 lb = 0.45359237 kg and 1 oz = 0.028349523125 kg (exact,
   avoirdupois). `ton` is the US short ton, exactly 2000 lb =
   907.18474 kg; `tonne` (`t`) is the metric tonne, 1000 kg; `ukton`
@@ -290,7 +333,11 @@ Reference factors (exact where the definition is exact):
   because it is physically impossible. The same applies to negative
   values in every other category: a negative length, weight, or data
   size is rejected too — only temperatures can be negative.
-- **No currency.** Only the thirteen categories above.
+- **Extreme results fail loudly.** A result too large to represent
+  is rejected instead of printing `inf`, and one too small (below
+  the smallest subnormal double) is rejected instead of printing a
+  silent `0` for a non-zero input.
+- **No currency.** Only the fifteen categories above.
 - **Offline by design.** Nothing is fetched, logged, or sent anywhere.
 
 ## License

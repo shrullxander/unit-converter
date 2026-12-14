@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle.
+"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density.
 
 Usage:
     python convert.py <value> <from_unit> <to_unit>
@@ -28,6 +28,10 @@ Examples:
     python convert.py 180 deg rad     -> 180 deg = 3.141592654 rad
     python convert.py 1 turn deg      -> 1 turn = 360 deg
     python convert.py 1 ton lb        -> 1 ton = 2000 lb
+    python convert.py 100 Nm lbf-ft   -> 100 Nm = 73.75621493 lbf-ft
+    python convert.py 1 lbf-ft Nm     -> 1 lbf-ft = 1.355817948 Nm
+    python convert.py 1 g/cm3 kg/m3   -> 1 g/cm3 = 1000 kg/m3
+    python convert.py 1000 kg/m3 lb/ft3 -> 1000 kg/m3 = 62.42796058 lb/ft3
 
 Data units come in two families that must not be mixed up: decimal
 (SI) KB/MB/GB/... are powers of 1000, binary (IEC) KiB/MiB/GiB/...
@@ -43,11 +47,12 @@ import argparse
 import math
 import sys
 
-__version__ = "1.11.0"
+__version__ = "1.13.0"
 
 # Base-unit factors: value in unit * factor = value in base unit.
 # Base units: metre, square metre, kilogram, litre, second, metre/second,
-# byte, pascal, hertz, joule, watt, radian.
+# byte, pascal, hertz, joule, watt, radian, newton metre,
+# kilogram per cubic metre.
 UNITS = {
     "length": {
         "mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0,
@@ -158,6 +163,41 @@ UNITS = {
         "arcmin": math.pi / 10800.0, "arcsec": math.pi / 648000.0,
         "mil": 2.0 * math.pi / 6400.0,
     },
+    # Torque, base newton metre. 1 lbf is the pound-force: one
+    # avoirdupois pound (0.45359237 kg exactly) under standard gravity
+    # (9.80665 m/s^2 exactly), i.e. 4.4482216152605 N exactly. With
+    # 1 ft = 0.3048 m and 1 in = 0.0254 m exactly, that makes
+    # 1 lbf-ft = 1.3558179483314004 N*m and 1 lbf-in =
+    # 0.1129848290276167 N*m exactly; 1 ozf-in is a sixteenth of that.
+    # 1 kgf is one kilogram-force, 9.80665 N exactly, so 1 kgf-m =
+    # 9.80665 N*m. kN*m and N*cm are decimal SI scalings of the base.
+    # Torque shares the newton metre's dimensions with energy, but it
+    # is its own category here: "Nm" does not convert to "J".
+    "torque": {
+        "nm": 1.0, "knm": 1000.0, "ncm": 0.01,
+        "lbf-ft": 1.3558179483314004,
+        "lbf-in": 0.45359237 * 9.80665 * 0.0254,
+        "kgf-m": 9.80665,
+        "ozf-in": 0.45359237 * 9.80665 * 0.0254 / 16.0,
+    },
+    # Density, base kilogram per cubic metre. The metric scalings are
+    # exact powers of ten: 1 g/cm3 = 1 g/ml = 1 kg/l = 1 t/m3 =
+    # 1000 kg/m3 (1 ml is exactly 1 cm3), 1 g/l is exactly 1 kg/m3,
+    # and 1 mg/l is exactly 0.001 kg/m3. The imperial units derive
+    # from the exact definitions 1 lb = 0.45359237 kg, 1 ft = 0.3048 m,
+    # 1 in = 0.0254 m and 1 US gal = 3.785411784 l (= 0.003785411784
+    # m3), so 1 lb/ft3 = 0.45359237 / 0.3048^3 kg/m3 and so on; oz is
+    # the avoirdupois ounce (1/16 lb, a mass — not the fluid ounce),
+    # so 1 oz/gal is exactly a sixteenth of 1 lb/gal. Density is its
+    # own category: "kg/m3" does not convert to "kg" or "l".
+    "density": {
+        "kg/m3": 1.0, "g/cm3": 1000.0, "g/ml": 1000.0,
+        "kg/l": 1000.0, "g/l": 1.0, "mg/l": 0.001, "t/m3": 1000.0,
+        "lb/ft3": 0.45359237 / 0.3048 ** 3,
+        "lb/in3": 0.45359237 / 0.0254 ** 3,
+        "lb/gal": 0.45359237 / 0.003785411784,
+        "oz/gal": 0.45359237 / 16.0 / 0.003785411784,
+    },
 }
 
 # Temperature is affine, not multiplicative, so it is handled separately.
@@ -165,8 +205,17 @@ UNITS = {
 # aliases map to them so "celsius", "fahrenheit", "kelvin" also work.
 TEMP_ALIASES = {
     "c": "c", "celsius": "c", "centigrade": "c", "degc": "c",
+    # The degree-symbol forms used to be rejected as unknown units
+    # ("0 °C F" -> error) even though "degc" worked, as were the
+    # spelled-out "degrees celsius" / "degrees fahrenheit" and the
+    # plural "kelvins". (No "°k": kelvin takes no degree symbol.)
+    "°c": "c", "℃": "c",
+    "degreecelsius": "c", "degreescelsius": "c",
+    "degreecentigrade": "c", "degreescentigrade": "c",
     "f": "f", "fahrenheit": "f", "degf": "f",
-    "k": "k", "kelvin": "k",
+    "°f": "f", "℉": "f",
+    "degreefahrenheit": "f", "degreesfahrenheit": "f",
+    "k": "k", "kelvin": "k", "kelvins": "k",
 }
 
 # Human-readable aliases for the multiplicative units, e.g. "kilometer".
@@ -327,6 +376,90 @@ ALIASES = {
     "arcminute": "arcmin", "arcminutes": "arcmin",
     "arcsecond": "arcsec", "arcseconds": "arcsec",
     "mils": "mil", "angularmil": "mil", "angularmils": "mil",
+    # torque (normalise() lower-cases and strips spaces, so keys are
+    # spaceless: "newton meter" lands on "newtonmeter". Hyphens and
+    # middle dots are NOT stripped, so "N·m", "N.m" and "N-m" each
+    # need their own key, like the hyphenated "kilowatt-hour" above.
+    # "kg-m"/"kgm" are the common shorthand for kgf-m in torque specs.)
+    "newtonmeter": "nm", "newtonmeters": "nm",
+    "newtonmetre": "nm", "newtonmetres": "nm",
+    "n·m": "nm", "n.m": "nm", "n-m": "nm",
+    "kilonewtonmeter": "knm", "kilonewtonmeters": "knm",
+    "kilonewtonmetre": "knm", "kilonewtonmetres": "knm",
+    "kn·m": "knm", "kn.m": "knm", "kn-m": "knm",
+    "newtoncentimeter": "ncm", "newtoncentimeters": "ncm",
+    "newtoncentimetre": "ncm", "newtoncentimetres": "ncm",
+    "n·cm": "ncm", "n.cm": "ncm", "n-cm": "ncm",
+    "poundfoot": "lbf-ft", "poundfeet": "lbf-ft",
+    "poundforcefoot": "lbf-ft", "poundforcefeet": "lbf-ft",
+    "footpound": "lbf-ft", "footpounds": "lbf-ft",
+    "pound-foot": "lbf-ft", "pound-feet": "lbf-ft",
+    "foot-pound": "lbf-ft", "foot-pounds": "lbf-ft",
+    "pound-forcefoot": "lbf-ft", "pound-forcefeet": "lbf-ft",
+    "lb-ft": "lbf-ft", "lb·ft": "lbf-ft", "lbft": "lbf-ft",
+    "lbf·ft": "lbf-ft", "lbf.ft": "lbf-ft", "lbfft": "lbf-ft",
+    "ft-lb": "lbf-ft", "ft·lb": "lbf-ft", "ftlb": "lbf-ft",
+    "poundinch": "lbf-in", "poundinches": "lbf-in",
+    "poundforceinch": "lbf-in", "poundforceinches": "lbf-in",
+    "inchpound": "lbf-in", "inchpounds": "lbf-in",
+    "pound-inch": "lbf-in", "pound-inches": "lbf-in",
+    "inch-pound": "lbf-in", "inch-pounds": "lbf-in",
+    "pound-forceinch": "lbf-in", "pound-forceinches": "lbf-in",
+    "lb-in": "lbf-in", "lb·in": "lbf-in", "lbin": "lbf-in",
+    "lbf·in": "lbf-in", "lbf.in": "lbf-in", "lbfin": "lbf-in",
+    "in-lb": "lbf-in", "in·lb": "lbf-in", "inlb": "lbf-in",
+    "kilogramforcemeter": "kgf-m", "kilogramforcemeters": "kgf-m",
+    "kilogramforcemetre": "kgf-m", "kilogramforcemetres": "kgf-m",
+    "kgf·m": "kgf-m", "kgf.m": "kgf-m", "kgfm": "kgf-m",
+    "kg-m": "kgf-m", "kgm": "kgf-m",
+    "ounceforceinch": "ozf-in", "ounceforceinches": "ozf-in",
+    "ozf·in": "ozf-in", "ozf.in": "ozf-in", "ozfin": "ozf-in",
+    "oz-in": "ozf-in", "oz·in": "ozf-in", "ozin": "ozf-in",
+    "in-oz": "ozf-in", "in·oz": "ozf-in", "inoz": "ozf-in",
+    # density (normalise() lower-cases and strips spaces, so keys are
+    # spaceless: "pounds per cubic foot" lands on
+    # "poundspercubicfoot". Superscript and caret forms are NOT
+    # stripped, so "kg/m³" and "kg/m^3" each need their own key, like
+    # the middle-dot torque forms above. "g/cc" is the laboratory
+    # shorthand for g/cm3 (cc = cubic centimetre). No bare "tons per
+    # cubic meter": t/m3 is the metric tonne, and "ton" alone means
+    # the US short ton in the weight category.)
+    "kg/m³": "kg/m3", "kg/m^3": "kg/m3",
+    "kilogrampercubicmeter": "kg/m3", "kilogramspercubicmeter": "kg/m3",
+    "kilogrampercubicmetre": "kg/m3", "kilogramspercubicmetre": "kg/m3",
+    "kgpercubicmeter": "kg/m3", "kgpercubicmetre": "kg/m3",
+    "g/cm³": "g/cm3", "g/cm^3": "g/cm3", "g/cc": "g/cm3",
+    "grampercubiccentimeter": "g/cm3", "gramspercubiccentimeter": "g/cm3",
+    "grampercubiccentimetre": "g/cm3", "gramspercubiccentimetre": "g/cm3",
+    "gpercubiccentimeter": "g/cm3", "gpercubiccentimetre": "g/cm3",
+    "gpercc": "g/cm3",
+    "grampermilliliter": "g/ml", "gramspermilliliter": "g/ml",
+    "grampermillilitre": "g/ml", "gramspermillilitre": "g/ml",
+    "kilogramperliter": "kg/l", "kilogramsperliter": "kg/l",
+    "kilogramperlitre": "kg/l", "kilogramsperlitre": "kg/l",
+    "kgperliter": "kg/l", "kgperlitre": "kg/l",
+    "gramperliter": "g/l", "gramsperliter": "g/l",
+    "gramperlitre": "g/l", "gramsperlitre": "g/l",
+    "gperliter": "g/l", "gperlitre": "g/l",
+    "milligramperliter": "mg/l", "milligramsperliter": "mg/l",
+    "milligramperlitre": "mg/l", "milligramsperlitre": "mg/l",
+    "mgperliter": "mg/l", "mgperlitre": "mg/l",
+    "t/m³": "t/m3", "t/m^3": "t/m3",
+    "tonnepercubicmeter": "t/m3", "tonnespercubicmeter": "t/m3",
+    "tonnepercubicmetre": "t/m3", "tonnespercubicmetre": "t/m3",
+    "lb/ft³": "lb/ft3", "lb/ft^3": "lb/ft3",
+    "poundpercubicfoot": "lb/ft3", "poundspercubicfoot": "lb/ft3",
+    "poundpercubicfeet": "lb/ft3", "poundspercubicfeet": "lb/ft3",
+    "lbpercubicfoot": "lb/ft3", "lbpercubicfeet": "lb/ft3",
+    "lb/cuft": "lb/ft3",
+    "lb/in³": "lb/in3", "lb/in^3": "lb/in3",
+    "poundpercubicinch": "lb/in3", "poundspercubicinch": "lb/in3",
+    "poundpercubicinches": "lb/in3", "poundspercubicinches": "lb/in3",
+    "lbpercubicinch": "lb/in3",
+    "poundpergallon": "lb/gal", "poundspergallon": "lb/gal",
+    "lbpergallon": "lb/gal",
+    "ouncepergallon": "oz/gal", "ouncespergallon": "oz/gal",
+    "ozpergallon": "oz/gal",
 }
 
 
@@ -372,7 +505,7 @@ def convert(value: float, from_unit: str, to_unit: str) -> float:
     Raises ValueError with a human-readable message for unknown units,
     incompatible categories, non-finite values, negative values outside
     temperature, physically impossible temperatures, or a result too
-    large to represent (overflow).
+    large or too small to represent (overflow / underflow).
     """
     if not math.isfinite(value):
         raise ValueError(f"invalid value: {value} is not a finite number")
@@ -409,8 +542,34 @@ def convert(value: float, from_unit: str, to_unit: str) -> float:
             )
         return _finite(from_kelvin(kelvin, dst), value, from_unit, to_unit)
 
-    base = value * UNITS[cat_src][src]
-    return _finite(base / UNITS[cat_src][dst], value, from_unit, to_unit)
+    if value == 0:
+        return 0.0
+    # Scale by powers of two instead of going through the base unit:
+    # value * factor overflowed the intermediate even when the final
+    # result fits ("1e308 mi km" failed as "too large" although the
+    # answer, 1.609344e308, is representable), and a result smaller
+    # than the smallest subnormal underflowed to a silent 0
+    # ("5e-324 mm km" printed "= 0 km" with exit code 0). Splitting
+    # value and both factors with frexp keeps the mantissa near 1, so
+    # only a genuinely unrepresentable result fails — loudly, either
+    # way, instead of printing inf or 0.
+    m_value, e_value = math.frexp(value)
+    m_src, e_src = math.frexp(UNITS[cat_src][src])
+    m_dst, e_dst = math.frexp(UNITS[cat_src][dst])
+    try:
+        result = math.ldexp(m_value * m_src / m_dst,
+                            e_value + e_src - e_dst)
+    except OverflowError:
+        raise ValueError(
+            f"result of converting {format_number(value)} {from_unit} to "
+            f"{to_unit} is too large to represent"
+        ) from None
+    if result == 0:
+        raise ValueError(
+            f"result of converting {format_number(value)} {from_unit} to "
+            f"{to_unit} is too small to represent"
+        )
+    return _finite(result, value, from_unit, to_unit)
 
 
 def _finite(result: float, value: float, from_unit: str, to_unit: str) -> float:
@@ -576,7 +735,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="convert.py",
         description=(
             "Offline unit converter for length, area, weight, volume, "
-            "temperature, time, speed, data, pressure, frequency, energy, power, and angle."
+            "temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, and density."
         ),
     )
     # "value" is deliberately a plain string, NOT type=float: with
@@ -595,7 +754,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--list-units", nargs="?", const="__all__",
                         default=None, metavar="CATEGORY",
                         help="list units, optionally for one category "
-                             "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle)")
+                             "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density)")
     parser.add_argument("--precision", metavar="N", default=None,
                         help="decimal places in the output, 0-15 "
                              "(default: up to 10 significant digits); "

@@ -7,7 +7,9 @@ Covers every category (with exact reference values), the data units
 (decimal KB vs binary KiB), the pressure units (including the
 mmHg/torr distinction), the frequency units (Hz/kHz/MHz/GHz/THz/rpm),
 the energy units (J/kJ/MJ/GJ/Wh/kWh/cal/kcal/BTU), the power units
-(W/kW/MW/GW/hp/BTU/h), the angle units (rad/deg/grad/turn/arcmin/arcsec/mil), the bit units
+(W/kW/MW/GW/hp/BTU/h), the angle units (rad/deg/grad/turn/arcmin/arcsec/mil), the torque
+units (Nm/kNm/Ncm/lbf-ft/lbf-in/kgf-m/ozf-in), the density
+units (kg/m3, g/cm3, lb/ft3, lb/gal, ...), the bit units
 (bit/kbit/Mbit/.../kibit/Mibit/...) in the data category, the US short
 ton / UK long ton / metric tonne distinction, the negative-value
 rejection for non-temperature categories, and the error paths (unknown
@@ -551,6 +553,60 @@ class AngleTest(unittest.TestCase):
         self.assertIn("1 turn = 400 grad", out.getvalue())
 
 
+class TorqueTest(unittest.TestCase):
+    def test_reference_values(self):
+        # 1 lbf-ft = 1.3558179483314004 N*m exactly (1 lbf =
+        # 0.45359237 kg * 9.80665 m/s^2, 1 ft = 0.3048 m).
+        self.assertEqual(convert(1, "lbf-ft", "Nm"), 1.3558179483314004)
+        self.assertAlmostEqual(convert(100, "Nm", "lbf-ft"),
+                               73.75621492772655, places=10)
+        self.assertEqual(convert(1, "kNm", "Nm"), 1000)
+        self.assertEqual(convert(100, "Ncm", "Nm"), 1)
+        self.assertEqual(convert(1, "kgf-m", "Nm"), 9.80665)
+        self.assertAlmostEqual(convert(1, "lbf-in", "Nm"),
+                               0.1129848290276167, places=15)
+        self.assertAlmostEqual(convert(1, "ozf-in", "Nm"),
+                               0.007061551814226043, places=15)
+        self.assertAlmostEqual(convert(12, "lbf-in", "lbf-ft"), 1)
+        self.assertAlmostEqual(convert(16, "ozf-in", "lbf-in"), 1)
+
+    def test_aliases(self):
+        self.assertEqual(convert(1, "newton meter", "Nm"), 1)
+        self.assertEqual(convert(1, "newton metres", "Nm"), 1)
+        self.assertEqual(convert(1, "N·m", "Nm"), 1)
+        self.assertEqual(convert(1, "N-m", "Nm"), 1)
+        self.assertEqual(convert(1, "pound foot", "lbf-ft"), 1)
+        self.assertEqual(convert(1, "pound-feet", "lbf-ft"), 1)
+        self.assertEqual(convert(1, "ft-lb", "lbf-ft"), 1)
+        self.assertEqual(convert(1, "lb-ft", "lbf-ft"), 1)
+        self.assertEqual(convert(1, "inch pound", "lbf-in"), 1)
+        self.assertEqual(convert(1, "kg-m", "kgf-m"), 1)
+        self.assertEqual(convert(1, "ounce force inch", "ozf-in"), 1)
+        self.assertEqual(convert(1, "kilonewton meter", "kNm"), 1)
+
+    def test_torque_is_not_energy(self):
+        # Same dimensions as energy, different category on purpose:
+        # a torque wrench setting is not a number of joules.
+        with self.assertRaisesRegex(ValueError, "cannot convert"):
+            convert(1, "Nm", "J")
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-1, "Nm", "lbf-ft")
+
+    def test_list_units_and_repl(self):
+        self.assertEqual(
+            list_units("torque"),
+            "torque: nm, knm, ncm, lbf-ft, lbf-in, kgf-m, ozf-in")
+        self.assertIn("torque: nm", list_units(None))
+        out = io.StringIO()
+        code = interactive_loop(
+            io.StringIO("100 Nm lbf-ft\n1 pound foot Nm\n"
+                        "list torque\nquit\n"), out)
+        self.assertEqual(code, 0)
+        self.assertIn("100 Nm = 73.75621493 lbf-ft", out.getvalue())
+        self.assertIn("1 pound foot = 1.355817948 Nm", out.getvalue())
+        self.assertIn("torque: nm, knm", out.getvalue())
+
+
 class TonFixTest(unittest.TestCase):
     def test_ton_is_the_us_short_ton(self):
         # REGRESSION: "ton" used to map to "t" (the metric tonne,
@@ -589,8 +645,8 @@ class TonFixTest(unittest.TestCase):
 
 
 class VersionTest(unittest.TestCase):
-    def test_version_is_1_11_0(self):
-        self.assertEqual(__version__, "1.11.0")
+    def test_version_is_1_13_0(self):
+        self.assertEqual(__version__, "1.13.0")
         self.assertIn("angle", UNITS)
         self.assertIn("bit", UNITS["data"])
 
@@ -637,6 +693,27 @@ class RegressionTest(unittest.TestCase):
             convert(math.nan, "km", "m")
         with self.assertRaisesRegex(ValueError, "not a finite number"):
             convert(math.inf, "km", "m")
+
+    def test_intermediate_overflow_and_underflow(self):
+        # REGRESSION: conversions went through the base unit
+        # (value * src_factor / dst_factor), so the intermediate
+        # could overflow even when the result fits: "1e308 mi km"
+        # failed as "too large" although 1.609344e308 km is
+        # representable. The other end underflowed silently:
+        # "5e-324 mm km" printed "= 0 km" with exit code 0 for a
+        # non-zero input. Both ends now scale by powers of two, and
+        # a genuinely unrepresentable result fails loudly.
+        self.assertEqual(convert(1e308, "mi", "km"), 1.609344e308)
+        with self.assertRaisesRegex(ValueError, "too small to represent"):
+            convert(5e-324, "mm", "km")
+        # A genuinely too-large result still fails the same way, and
+        # zero still converts to zero everywhere.
+        with self.assertRaisesRegex(ValueError, "too large to represent"):
+            convert(1e308, "km", "mm")
+        self.assertEqual(convert(0, "mm", "km"), 0)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["5e-324", "mm", "km"]), 2)
+        self.assertEqual(main(["1e308", "mi", "km"]), 0)
 
     def test_cli_exit_codes(self):
         self.assertEqual(main(["1", "KB", "B"]), 0)
@@ -858,6 +935,97 @@ class PrecisionTest(unittest.TestCase):
                 main(["--version"])
         self.assertEqual(ctx.exception.code, 0)
         self.assertIn(__version__, out.getvalue())
+
+
+
+class DensityTest(unittest.TestCase):
+    def test_metric_reference_values(self):
+        # Exact powers of ten: 1 g/cm3 = 1 g/ml = 1 kg/l = 1 t/m3 =
+        # 1000 kg/m3, 1 g/l = 1 kg/m3, 1 mg/l = 0.001 kg/m3.
+        self.assertEqual(convert(1, "g/cm3", "kg/m3"), 1000)
+        self.assertEqual(convert(1, "g/ml", "kg/m3"), 1000)
+        self.assertEqual(convert(1, "kg/l", "g/cm3"), 1)
+        self.assertEqual(convert(1, "t/m3", "kg/m3"), 1000)
+        self.assertEqual(convert(1, "g/l", "kg/m3"), 1)
+        self.assertEqual(convert(1000, "mg/l", "g/l"), 1)
+        self.assertAlmostEqual(convert(997, "kg/m3", "g/cm3"), 0.997)
+
+    def test_imperial_reference_values(self):
+        # Derived from the exact definitions 1 lb = 0.45359237 kg,
+        # 1 ft = 0.3048 m, 1 in = 0.0254 m, 1 US gal = 3.785411784 l.
+        self.assertAlmostEqual(convert(1, "lb/ft3", "kg/m3"),
+                               0.45359237 / 0.3048 ** 3, places=12)
+        self.assertAlmostEqual(convert(1, "lb/ft3", "kg/m3"),
+                               16.018463373960138, places=12)
+        self.assertAlmostEqual(convert(1, "lb/in3", "kg/m3"),
+                               0.45359237 / 0.0254 ** 3, places=9)
+        self.assertAlmostEqual(convert(1, "lb/gal", "kg/m3"),
+                               0.45359237 / 0.003785411784, places=10)
+        # oz is the avoirdupois ounce (mass), so oz/gal is lb/gal / 16.
+        self.assertAlmostEqual(convert(16, "oz/gal", "lb/gal"), 1)
+        self.assertAlmostEqual(convert(1000, "kg/m3", "lb/ft3"),
+                               62.42796057614462, places=10)
+        self.assertAlmostEqual(convert(1728, "lb/ft3", "lb/in3"), 1)
+
+    def test_aliases(self):
+        self.assertEqual(convert(1, "kg/m³", "kg/m3"), 1)
+        self.assertEqual(convert(1, "kg/m^3", "kg/m3"), 1)
+        self.assertEqual(convert(1, "g/cc", "g/cm3"), 1)
+        self.assertEqual(convert(1, "g/cm³", "kg/m3"), 1000)
+        self.assertEqual(convert(1, "kilograms per cubic metre", "kg/m3"), 1)
+        self.assertEqual(convert(1, "grams per cubic centimeter", "g/cm3"), 1)
+        self.assertEqual(convert(1, "pounds per cubic foot", "lb/ft3"), 1)
+        self.assertEqual(convert(1, "pound per cubic inch", "lb/in3"), 1)
+        self.assertEqual(convert(1, "pounds per gallon", "lb/gal"), 1)
+        self.assertEqual(convert(1, "ounces per gallon", "oz/gal"), 1)
+        self.assertEqual(convert(1, "tonnes per cubic meter", "t/m3"), 1)
+        self.assertEqual(convert(1, "grams per liter", "g/l"), 1)
+
+    def test_density_is_its_own_category(self):
+        self.assertEqual(find_category("kg/m3"), "density")
+        self.assertEqual(find_category("lb/ft3"), "density")
+        for args in ((1, "kg/m3", "kg"), (1, "g/cm3", "g"),
+                     (1, "lb/gal", "gal"), (1, "kg/l", "l")):
+            with self.assertRaisesRegex(ValueError, "cannot convert",
+                                        msg=str(args)):
+                convert(*args)
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-1, "g/cm3", "kg/m3")
+
+    def test_list_units_cli_and_repl(self):
+        self.assertEqual(
+            list_units("density"),
+            "density: kg/m3, g/cm3, g/ml, kg/l, g/l, mg/l, t/m3, "
+            "lb/ft3, lb/in3, lb/gal, oz/gal")
+        self.assertIn("density: kg/m3", list_units(None))
+        out = io.StringIO()
+        code = interactive_loop(
+            io.StringIO("1 g/cm3 kg/m3\n"
+                        "1 pounds per cubic foot kg/m3\n"
+                        "list density\nquit\n"), out)
+        self.assertEqual(code, 0)
+        self.assertIn("1 g/cm3 = 1000 kg/m3", out.getvalue())
+        self.assertIn("1 pounds per cubic foot = 16.01846337 kg/m3",
+                      out.getvalue())
+        self.assertIn("density: kg/m3", out.getvalue())
+
+
+class DegreeSymbolFixTest(unittest.TestCase):
+    def test_degree_symbol_and_spelled_out_temperatures(self):
+        # REGRESSION: "0 °C F", "32 °F C", "1 degrees celsius
+        # fahrenheit" and "273.15 kelvins celsius" all failed with
+        # "unknown unit" (exit 2), even though "degc"/"degf"/"kelvin"
+        # worked — the most common way of writing a temperature was
+        # the one form the converter rejected.
+        self.assertEqual(convert(0, "°C", "F"), 32)
+        self.assertEqual(convert(32, "°F", "C"), 0)
+        self.assertEqual(convert(100, "℃", "℉"), 212)
+        self.assertEqual(convert(0, "degrees celsius", "fahrenheit"), 32)
+        self.assertEqual(convert(32, "degree fahrenheit", "celsius"), 0)
+        self.assertEqual(convert(273.15, "kelvins", "celsius"), 0)
+        # Kelvin takes no degree symbol, so "°K" stays unknown.
+        with self.assertRaisesRegex(ValueError, "unknown unit"):
+            convert(0, "°K", "C")
 
 
 if __name__ == "__main__":
