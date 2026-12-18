@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density.
+"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density, fuel economy.
 
 Usage:
     python convert.py <value> <from_unit> <to_unit>
@@ -32,6 +32,9 @@ Examples:
     python convert.py 1 lbf-ft Nm     -> 1 lbf-ft = 1.355817948 Nm
     python convert.py 1 g/cm3 kg/m3   -> 1 g/cm3 = 1000 kg/m3
     python convert.py 1000 kg/m3 lb/ft3 -> 1000 kg/m3 = 62.42796058 lb/ft3
+    python convert.py 30 mpg l/100km  -> 30 mpg = 7.840486111 l/100km
+    python convert.py 8 l/100km mpg   -> 8 l/100km = 29.40182292 mpg
+    python convert.py 30 mpg-uk l/100km -> 30 mpg-uk = 9.416031211 l/100km
 
 Data units come in two families that must not be mixed up: decimal
 (SI) KB/MB/GB/... are powers of 1000, binary (IEC) KiB/MiB/GiB/...
@@ -40,6 +43,13 @@ are powers of 1024. 1 KB = 1000 B but 1 KiB = 1024 B. Bit units
 1 byte = 8 bits, so 1 Mbit = 125,000 B and 1 Mibit = 131,072 B —
 handy for network speeds, which are quoted in bits, not bytes.
 
+Fuel economy mixes two directions: mpg, mpg-uk, km/l and mi/l are
+distance per volume (bigger is thriftier), while l/100km is volume
+per distance (bigger is thirstier), so it converts by reciprocal:
+l/100km = 235.214583.../mpg. Plain "mpg" uses the US gallon
+(3.785411784 l); "mpg-uk" uses the imperial gallon (4.54609 l), so
+the same car shows a higher mpg-uk number than mpg number.
+
 Python 3.10+, standard library only, no network access.
 """
 
@@ -47,7 +57,7 @@ import argparse
 import math
 import sys
 
-__version__ = "1.13.0"
+__version__ = "1.14.0"
 
 # Base-unit factors: value in unit * factor = value in base unit.
 # Base units: metre, square metre, kilogram, litre, second, metre/second,
@@ -200,6 +210,27 @@ UNITS = {
     },
 }
 
+# Fuel economy is not purely multiplicative either, so — like
+# temperature — it lives outside UNITS. The base unit is km/l
+# (kilometres per litre): mpg, mpg-uk, km/l and mi/l are distance
+# per volume and scale linearly to it, but l/100km is volume per
+# distance, the reciprocal direction, so its entry is None and
+# convert() handles it with a reciprocal transform (see
+# _convert_fuel_economy). Exact definitions: 1 mi = 1.609344 km,
+# 1 US gal = 3.785411784 l, 1 imperial gal = 4.54609 l exactly, so
+# 1 mpg = 1.609344/3.785411784 km/l and l/100km =
+# 235.214583333.../mpg, while 1 mpg-uk = 1.609344/4.54609 km/l and
+# l/100km = 282.480936331.../mpg-uk. (The volume category's "gal"
+# stays the US gallon; the imperial gallon appears only here, in
+# mpg-uk, where UK fuel figures need it.)
+FUEL_ECONOMY = {
+    "mpg": 1.609344 / 3.785411784,
+    "mpg-uk": 1.609344 / 4.54609,
+    "l/100km": None,
+    "km/l": 1.0,
+    "mi/l": 1.609344,
+}
+
 # Temperature is affine, not multiplicative, so it is handled separately.
 # All conversions go through Kelvin. "c"/"f"/"k" are the canonical names;
 # aliases map to them so "celsius", "fahrenheit", "kelvin" also work.
@@ -239,6 +270,14 @@ ALIASES = {
     "squarefoot": "sqft", "squarefeet": "sqft",
     "ft2": "sqft", "squaremile": "sqmi", "squaremiles": "sqmi",
     "mi2": "sqmi",
+    # Superscript and caret forms: density already accepted
+    # "kg/m³"/"kg/m^3", but the standard area spellings "m²" and
+    # "m^2" (likewise cm², km², ft², mi²) were rejected as unknown
+    # units even though "m2"/"ft2"/"mi2" worked.
+    "cm²": "cm2", "m²": "m2", "km²": "km2",
+    "ft²": "sqft", "mi²": "sqmi",
+    "cm^2": "cm2", "m^2": "m2", "km^2": "km2",
+    "ft^2": "sqft", "mi^2": "sqmi",
     # weight (normalise() strips spaces, so "short ton" lands on
     # "shortton"). "ton" is the US short ton (2000 lb), NOT the
     # metric tonne: it used to map to "t" (1000 kg), so "1 ton lb"
@@ -460,6 +499,40 @@ ALIASES = {
     "lbpergallon": "lb/gal",
     "ouncepergallon": "oz/gal", "ouncespergallon": "oz/gal",
     "ozpergallon": "oz/gal",
+    # fuel economy (normalise() lower-cases and strips spaces, so
+    # keys are spaceless: "miles per gallon" lands on
+    # "milespergallon", "mpg uk" on "mpguk" and "liters per 100 km"
+    # on "litersper100km". Hyphens are NOT stripped, so the
+    # hyphenated "miles-per-gallon" needs its own key. Plain "mpg"
+    # is the US gallon; the imperial-gallon forms all land on
+    # "mpg-uk", never on "mpg".)
+    "milespergallon": "mpg", "milepergallon": "mpg",
+    "miles-per-gallon": "mpg", "mile-per-gallon": "mpg",
+    "mpgus": "mpg", "usmpg": "mpg",
+    "milesperusgallon": "mpg", "mileperusgallon": "mpg",
+    "usmilespergallon": "mpg",
+    "mpguk": "mpg-uk", "ukmpg": "mpg-uk",
+    "imperialmpg": "mpg-uk", "mpgimperial": "mpg-uk",
+    "mpg-imp": "mpg-uk", "impmpg": "mpg-uk",
+    "milesperimperialgallon": "mpg-uk",
+    "mileperimperialgallon": "mpg-uk",
+    "imperialmilespergallon": "mpg-uk",
+    "milesperukgallon": "mpg-uk", "ukmilespergallon": "mpg-uk",
+    "l100km": "l/100km", "lper100km": "l/100km",
+    "litersper100km": "l/100km", "litresper100km": "l/100km",
+    "literper100km": "l/100km", "litreper100km": "l/100km",
+    "liters/100km": "l/100km", "litres/100km": "l/100km",
+    "litersper100kilometers": "l/100km",
+    "litresper100kilometres": "l/100km",
+    "literper100kilometer": "l/100km",
+    "litreper100kilometre": "l/100km",
+    "kpl": "km/l",
+    "kmperliter": "km/l", "kmperlitre": "km/l",
+    "kilometersperliter": "km/l", "kilometresperlitre": "km/l",
+    "kilometerperliter": "km/l", "kilometreperlitre": "km/l",
+    "miperliter": "mi/l", "miperlitre": "mi/l",
+    "milesperliter": "mi/l", "milesperlitre": "mi/l",
+    "mileperliter": "mi/l", "mileperlitre": "mi/l",
 }
 
 
@@ -477,6 +550,8 @@ def find_category(unit: str) -> str | None:
     """Return the category a canonical unit belongs to, or None."""
     if unit in TEMP_ALIASES.values():
         return "temperature"
+    if unit in FUEL_ECONOMY:
+        return "fuel-economy"
     for category, units in UNITS.items():
         if unit in units:
             return category
@@ -499,13 +574,70 @@ def from_kelvin(kelvin: float, unit: str) -> float:
     return kelvin
 
 
+def _convert_fuel_economy(value: float, src: str, dst: str,
+                          from_unit: str, to_unit: str) -> float:
+    """Convert within fuel economy, through the km/l base unit.
+
+    mpg/mpg-uk/km/l/mi/l scale linearly to km/l; l/100km is the
+    reciprocal direction (km/l = 100 / (l/100km)), so a conversion
+    with l/100km on exactly one side is result = C / value, with
+    C = 100 / (the other unit's km/l factor) — e.g. l/100km =
+    235.214583.../mpg. Zero needs care: 0 mpg is 0 km/l, but 0 mpg
+    in l/100km (and 0 l/100km in mpg) is infinite consumption /
+    infinite economy, so it is rejected instead of printing inf;
+    converting a unit to itself is always the value itself, zero
+    included. Scaling by powers of two (frexp/ldexp), like the
+    multiplicative path in convert(), keeps a representable result
+    representable even when the km/l intermediate would overflow
+    ("1.2e308 mi/l l/100km" is 5.178...e-307, not 0 or inf), and a
+    genuinely unrepresentable result fails loudly either way.
+    """
+    if src == dst:
+        return float(value)
+    src_inverse = FUEL_ECONOMY[src] is None
+    dst_inverse = FUEL_ECONOMY[dst] is None
+    if value == 0:
+        if src_inverse or dst_inverse:
+            raise ValueError(
+                f"cannot convert 0 {from_unit} to {to_unit}: "
+                "the result is infinite (zero fuel economy is "
+                "infinite consumption, and vice versa)"
+            )
+        return 0.0
+    m_value, e_value = math.frexp(value)
+    if src_inverse != dst_inverse:
+        factor = FUEL_ECONOMY[dst] if src_inverse else FUEL_ECONOMY[src]
+        m_const, e_const = math.frexp(100.0 / factor)
+        mantissa = m_const / m_value
+        exponent = e_const - e_value
+    else:
+        m_src, e_src = math.frexp(FUEL_ECONOMY[src])
+        m_dst, e_dst = math.frexp(FUEL_ECONOMY[dst])
+        mantissa = m_value * m_src / m_dst
+        exponent = e_value + e_src - e_dst
+    try:
+        result = math.ldexp(mantissa, exponent)
+    except OverflowError:
+        raise ValueError(
+            f"result of converting {format_number(value)} {from_unit} to "
+            f"{to_unit} is too large to represent"
+        ) from None
+    if result == 0:
+        raise ValueError(
+            f"result of converting {format_number(value)} {from_unit} to "
+            f"{to_unit} is too small to represent"
+        )
+    return _finite(result, value, from_unit, to_unit)
+
+
 def convert(value: float, from_unit: str, to_unit: str) -> float:
     """Convert value from from_unit to to_unit.
 
     Raises ValueError with a human-readable message for unknown units,
     incompatible categories, non-finite values, negative values outside
-    temperature, physically impossible temperatures, or a result too
-    large or too small to represent (overflow / underflow).
+    temperature, physically impossible temperatures, a zero fuel
+    economy converted to or from l/100km (an infinite result), or a
+    result too large or too small to represent (overflow / underflow).
     """
     if not math.isfinite(value):
         raise ValueError(f"invalid value: {value} is not a finite number")
@@ -541,6 +673,11 @@ def convert(value: float, from_unit: str, to_unit: str) -> float:
                 "is below absolute zero"
             )
         return _finite(from_kelvin(kelvin, dst), value, from_unit, to_unit)
+
+    if cat_src == "fuel-economy":
+        # Before the zero shortcut below: 0 mpg in l/100km is not
+        # 0, it is infinite consumption (see _convert_fuel_economy).
+        return _convert_fuel_economy(value, src, dst, from_unit, to_unit)
 
     if value == 0:
         return 0.0
@@ -611,14 +748,23 @@ def list_units(category: str | None) -> str:
         lines = []
         for cat in UNITS:
             lines.append(f"{cat}: {', '.join(UNITS[cat])}")
+        lines.append(f"fuel-economy: {', '.join(FUEL_ECONOMY)}")
         lines.append("temperature: c, f, k")
         return "\n".join(lines)
     cat = category.strip().lower()
+    # "fuel economy", "fuel_economy", "fueleconomy" and plain "fuel"
+    # all mean the fuel-economy category, whose canonical name is
+    # the hyphenated one convert() reports in error messages.
+    if cat.replace(" ", "").replace("_", "").replace("-", "") in (
+            "fuel", "fueleconomy"):
+        cat = "fuel-economy"
     if cat == "temperature":
         return "temperature: c, f, k"
+    if cat == "fuel-economy":
+        return f"fuel-economy: {', '.join(FUEL_ECONOMY)}"
     if cat in UNITS:
         return f"{cat}: {', '.join(UNITS[cat])}"
-    known = ", ".join(list(UNITS) + ["temperature"])
+    known = ", ".join(list(UNITS) + ["fuel-economy", "temperature"])
     raise ValueError(f"unknown category: '{category}' (known: {known})")
 
 
@@ -735,7 +881,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="convert.py",
         description=(
             "Offline unit converter for length, area, weight, volume, "
-            "temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, and density."
+            "temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density, and fuel economy."
         ),
     )
     # "value" is deliberately a plain string, NOT type=float: with
@@ -754,7 +900,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--list-units", nargs="?", const="__all__",
                         default=None, metavar="CATEGORY",
                         help="list units, optionally for one category "
-                             "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density)")
+                             "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density, fuel-economy)")
     parser.add_argument("--precision", metavar="N", default=None,
                         help="decimal places in the output, 0-15 "
                              "(default: up to 10 significant digits); "

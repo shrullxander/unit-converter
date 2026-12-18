@@ -9,7 +9,9 @@ mmHg/torr distinction), the frequency units (Hz/kHz/MHz/GHz/THz/rpm),
 the energy units (J/kJ/MJ/GJ/Wh/kWh/cal/kcal/BTU), the power units
 (W/kW/MW/GW/hp/BTU/h), the angle units (rad/deg/grad/turn/arcmin/arcsec/mil), the torque
 units (Nm/kNm/Ncm/lbf-ft/lbf-in/kgf-m/ozf-in), the density
-units (kg/m3, g/cm3, lb/ft3, lb/gal, ...), the bit units
+units (kg/m3, g/cm3, lb/ft3, lb/gal, ...), the fuel-economy units
+(mpg/mpg-uk/l/100km/km/l/mi/l, including the reciprocal l/100km
+direction), the bit units
 (bit/kbit/Mbit/.../kibit/Mibit/...) in the data category, the US short
 ton / UK long ton / metric tonne distinction, the negative-value
 rejection for non-temperature categories, and the error paths (unknown
@@ -24,8 +26,8 @@ import unittest
 from unittest import mock
 
 from convert import (
-    ALIASES, UNITS, __version__, convert, find_category, format_number,
-    interactive_loop, list_units, main,
+    ALIASES, FUEL_ECONOMY, UNITS, __version__, convert, find_category,
+    format_number, interactive_loop, list_units, main,
 )
 
 
@@ -645,10 +647,12 @@ class TonFixTest(unittest.TestCase):
 
 
 class VersionTest(unittest.TestCase):
-    def test_version_is_1_13_0(self):
-        self.assertEqual(__version__, "1.13.0")
+    def test_version_is_1_14_0(self):
+        self.assertEqual(__version__, "1.14.0")
         self.assertIn("angle", UNITS)
         self.assertIn("bit", UNITS["data"])
+        self.assertIn("mpg", FUEL_ECONOMY)
+        self.assertIn("l/100km", FUEL_ECONOMY)
 
 
 class NegativeValuesTest(unittest.TestCase):
@@ -1008,6 +1012,164 @@ class DensityTest(unittest.TestCase):
         self.assertIn("1 pounds per cubic foot = 16.01846337 kg/m3",
                       out.getvalue())
         self.assertIn("density: kg/m3", out.getvalue())
+
+
+class FuelEconomyTest(unittest.TestCase):
+    # Exact definitions: 1 mi = 1.609344 km, 1 US gal = 3.785411784 l,
+    # 1 imperial gal = 4.54609 l. Base unit km/l; l/100km is the
+    # reciprocal direction (km/l = 100 / (l/100km)).
+    MPG_KM_L = 1.609344 / 3.785411784
+    MPG_UK_KM_L = 1.609344 / 4.54609
+
+    def test_reference_values(self):
+        self.assertAlmostEqual(convert(1, "mpg", "km/l"), self.MPG_KM_L,
+                               places=15)
+        self.assertAlmostEqual(convert(1, "mpg-uk", "km/l"),
+                               self.MPG_UK_KM_L, places=15)
+        self.assertEqual(convert(1, "mi/l", "km/l"), 1.609344)
+        self.assertEqual(convert(1, "mi/l", "mpg"), 3.785411784)
+        self.assertEqual(convert(1, "mi/l", "mpg-uk"), 4.54609)
+        self.assertAlmostEqual(convert(15, "km/l", "mpg"), 35.2821875)
+        self.assertAlmostEqual(convert(10, "km/l", "mpg"),
+                               23.52145833333333, places=12)
+
+    def test_l_per_100km_is_the_reciprocal_direction(self):
+        # l/100km = 235.214583.../mpg (US) and 282.480936.../mpg-uk:
+        # a thriftier car has a HIGHER mpg but a LOWER l/100km.
+        self.assertAlmostEqual(convert(1, "mpg", "l/100km"),
+                               235.21458333333334, places=11)
+        self.assertAlmostEqual(convert(30, "mpg", "l/100km"),
+                               7.840486111111111, places=12)
+        self.assertAlmostEqual(convert(8, "l/100km", "mpg"),
+                               29.401822916666667, places=12)
+        self.assertAlmostEqual(convert(1, "mpg-uk", "l/100km"),
+                               282.4809363318222, places=10)
+        self.assertAlmostEqual(convert(30, "mpg-uk", "l/100km"),
+                               9.416031211060739, places=12)
+        self.assertEqual(convert(10, "km/l", "l/100km"), 10)
+        self.assertEqual(convert(8, "l/100km", "km/l"), 12.5)
+        self.assertAlmostEqual(convert(1, "mi/l", "l/100km"),
+                               100 / 1.609344, places=12)
+        # Round trip through the reciprocal and back.
+        self.assertAlmostEqual(
+            convert(convert(30, "mpg", "l/100km"), "l/100km", "mpg"), 30)
+        self.assertGreater(convert(40, "mpg", "l/100km"),
+                           convert(50, "mpg", "l/100km"))
+
+    def test_us_and_imperial_gallons_differ(self):
+        # The imperial gallon is bigger, so the same economy is a
+        # higher number in mpg-uk than in (US) mpg.
+        self.assertNotEqual(convert(30, "mpg", "km/l"),
+                            convert(30, "mpg-uk", "km/l"))
+        self.assertAlmostEqual(convert(30, "mpg-uk", "mpg"),
+                               24.980225538869664, places=12)
+        self.assertAlmostEqual(
+            convert(30, "mpg", "mpg-uk"),
+            30 * 4.54609 / 3.785411784, places=12)
+
+    def test_zero_and_negative(self):
+        # Zero distance-per-volume is zero in the other
+        # distance-per-volume units, and a unit converts to itself.
+        self.assertEqual(convert(0, "mpg", "km/l"), 0)
+        self.assertEqual(convert(0, "km/l", "mpg-uk"), 0)
+        self.assertEqual(convert(0, "mpg", "mpg"), 0)
+        self.assertEqual(convert(0, "l/100km", "l/100km"), 0)
+        # But zero across the reciprocal is infinite, not 0 or inf.
+        for args in ((0, "mpg", "l/100km"), (0, "l/100km", "mpg"),
+                     (0, "km/l", "l/100km"), (0, "l/100km", "mi/l")):
+            with self.assertRaisesRegex(ValueError, "infinite",
+                                        msg=str(args)):
+                convert(*args)
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-30, "mpg", "l/100km")
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-8, "l/100km", "mpg")
+
+    def test_extreme_values_fail_loudly_not_inf_or_zero(self):
+        # Representable extremes still convert (the km/l intermediate
+        # of the first would overflow, the result does not).
+        self.assertAlmostEqual(convert(1.2e308, "mi/l", "l/100km"),
+                               5.17809326864445e-307, places=320)
+        self.assertAlmostEqual(convert(1e308, "mpg", "l/100km"),
+                               2.3521458333333334e-306, places=318)
+        self.assertEqual(convert(1e308, "l/100km", "l/100km"), 1e308)
+        with self.assertRaisesRegex(ValueError, "too large to represent"):
+            convert(5e-324, "mpg", "l/100km")
+        with self.assertRaisesRegex(ValueError, "too large to represent"):
+            convert(1e308, "km/l", "mpg")
+        with self.assertRaisesRegex(ValueError, "too small to represent"):
+            convert(5e-324, "mpg", "km/l")
+
+    def test_aliases(self):
+        self.assertAlmostEqual(convert(30, "miles per gallon", "l/100km"),
+                               7.840486111111111, places=12)
+        self.assertAlmostEqual(convert(30, "miles-per-gallon", "mpg"), 30)
+        self.assertAlmostEqual(convert(30, "mpg us", "mpg"), 30)
+        self.assertAlmostEqual(convert(30, "imperial mpg", "mpg-uk"), 30)
+        self.assertAlmostEqual(convert(30, "mpg uk", "mpg-uk"), 30)
+        self.assertAlmostEqual(
+            convert(30, "miles per imperial gallon", "mpg-uk"), 30)
+        self.assertEqual(convert(8, "liters per 100 km", "km/l"), 12.5)
+        self.assertEqual(convert(8, "litres per 100 kilometres", "km/l"),
+                         12.5)
+        self.assertEqual(convert(8, "l100km", "l/100km"), 8)
+        self.assertEqual(convert(15, "kilometers per liter", "km/l"), 15)
+        self.assertEqual(convert(15, "kpl", "km/l"), 15)
+        self.assertEqual(convert(1, "miles per liter", "mi/l"), 1)
+        # Case-insensitive like every other unit.
+        self.assertAlmostEqual(convert(30, "MPG", "L/100KM"),
+                               7.840486111111111, places=12)
+
+    def test_category_list_cli_and_repl(self):
+        self.assertEqual(find_category("mpg"), "fuel-economy")
+        self.assertEqual(find_category("l/100km"), "fuel-economy")
+        self.assertEqual(list_units("fuel-economy"),
+                         "fuel-economy: mpg, mpg-uk, l/100km, km/l, mi/l")
+        self.assertEqual(list_units("fuel economy"),
+                         list_units("fuel-economy"))
+        self.assertEqual(list_units("fuel"), list_units("fuel-economy"))
+        self.assertIn("fuel-economy: mpg", list_units(None))
+        for args in ((1, "mpg", "km"), (1, "mpg", "gal"),
+                     (1, "l/100km", "l"), (1, "km/l", "km/h")):
+            with self.assertRaisesRegex(ValueError, "cannot convert",
+                                        msg=str(args)):
+                convert(*args)
+        self.assertEqual(main(["30", "mpg", "l/100km"]), 0)
+        self.assertEqual(main(["--list-units", "fuel-economy"]), 0)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["0", "mpg", "l/100km"]), 2)
+        out = io.StringIO()
+        code = interactive_loop(
+            io.StringIO("30 miles per gallon l/100km\n"
+                        "8 liters per 100 km mpg\n"
+                        "30 mpg uk l/100km\n"
+                        "0 mpg l/100km\n"
+                        "list fuel economy\nquit\n"), out)
+        self.assertEqual(code, 0)
+        self.assertIn("30 miles per gallon = 7.840486111 l/100km",
+                      out.getvalue())
+        self.assertIn("8 liters per 100 km = 29.40182292 mpg",
+                      out.getvalue())
+        self.assertIn("30 mpg uk = 9.416031211 l/100km", out.getvalue())
+        self.assertIn("error: cannot convert 0 mpg to l/100km",
+                      out.getvalue())
+        self.assertIn("fuel-economy: mpg, mpg-uk", out.getvalue())
+
+
+class AreaSuperscriptFixTest(unittest.TestCase):
+    def test_superscript_and_caret_area_forms(self):
+        # REGRESSION: density accepted the superscript spelling
+        # ("kg/m³"), but the standard area spellings "m²" and "m^2"
+        # (likewise cm², km², ft², mi²) failed with "unknown unit"
+        # even though "m2"/"ft2"/"mi2" worked.
+        self.assertEqual(convert(1, "m²", "cm2"), 10000)
+        self.assertEqual(convert(1, "m^2", "cm2"), 10000)
+        self.assertEqual(convert(1, "cm²", "m2"), 0.0001)
+        self.assertEqual(convert(1, "km²", "m2"), 1000000)
+        self.assertEqual(convert(1, "km^2", "ha"), 100)
+        self.assertAlmostEqual(convert(1, "ft²", "m2"), 0.09290304)
+        self.assertAlmostEqual(convert(1, "mi²", "km2"), 2.589988110336)
+        self.assertEqual(main(["1", "m²", "cm2"]), 0)
 
 
 class DegreeSymbolFixTest(unittest.TestCase):

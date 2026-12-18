@@ -1,8 +1,9 @@
 # unit-converter
 
 Offline command-line unit converter for length, area, weight, volume, temperature,
-time, speed, data, pressure, frequency, energy, power, angle, torque, and density. Python 3.10+, standard library only, no network access, no
-dependencies to install. Version 1.13.0.
+time, speed, data, pressure, frequency, energy, power, angle, torque, density, and
+fuel economy. Python 3.10+, standard library only, no network access, no
+dependencies to install. Version 1.14.0.
 
 ## Usage
 
@@ -152,6 +153,18 @@ $ python convert.py 1 g/cm3 kg/m3
 $ python convert.py 1000 kg/m3 lb/ft3
 1000 kg/m3 = 62.42796058 lb/ft3
 
+$ python convert.py 30 mpg l/100km
+30 mpg = 7.840486111 l/100km
+
+$ python convert.py 8 l/100km mpg
+8 l/100km = 29.40182292 mpg
+
+$ python convert.py 30 mpg-uk l/100km
+30 mpg-uk = 9.416031211 l/100km
+
+$ python convert.py 15 km/l mpg
+15 km/l = 35.2821875 mpg
+
 $ python convert.py 0 "°C" "°F"
 0 °C = 32 °F
 
@@ -170,6 +183,7 @@ power: w, kw, mw, gw, hp, btu/h
 angle: rad, deg, grad, turn, arcmin, arcsec, mil
 torque: nm, knm, ncm, lbf-ft, lbf-in, kgf-m, ozf-in
 density: kg/m3, g/cm3, g/ml, kg/l, g/l, mg/l, t/m3, lb/ft3, lb/in3, lb/gal, oz/gal
+fuel-economy: mpg, mpg-uk, l/100km, km/l, mi/l
 temperature: c, f, k
 
 $ python convert.py --list-units area
@@ -204,6 +218,9 @@ torque: nm, knm, ncm, lbf-ft, lbf-in, kgf-m, ozf-in
 
 $ python convert.py --list-units density
 density: kg/m3, g/cm3, g/ml, kg/l, g/l, mg/l, t/m3, lb/ft3, lb/in3, lb/gal, oz/gal
+
+$ python convert.py --list-units fuel-economy
+fuel-economy: mpg, mpg-uk, l/100km, km/l, mi/l
 ```
 
 Units are case-insensitive, and common full names work too
@@ -214,7 +231,8 @@ Units are case-insensitive, and common full names work too
 `revolutions per minute`, `joules`, `kilowatt-hours`, `calories`,
 `kilocalories`, `british thermal units`, `degrees`, `radians`, `revolutions`,
 `arc minutes`, `short tons`, `long tons`, `newton meters`, `pound-feet`,
-`foot-pounds`, `inch pounds`, `kg/m³`, `g/cc`, `pounds per cubic foot`,
+`foot-pounds`, `inch pounds`, `kg/m³`, `g/cc`, `pounds per cubic foot`, `m²`,
+`miles per gallon`, `imperial mpg`, `liters per 100 km`,
 `degrees celsius`, `°C`, `°F`, ...).
 Data units come in two families: decimal KB/MB/GB/... are powers of 1000,
 binary KiB/MiB/GiB/... are powers of 1024 — so `1 KB = 1000 B` but
@@ -251,6 +269,7 @@ error: unknown unit: 'parsec'
 | Angle       | **rad**, deg, grad, turn, arcmin, arcsec, mil |
 | Torque      | **nm**, knm, ncm, lbf-ft, lbf-in, kgf-m, ozf-in |
 | Density     | **kg/m3**, g/cm3, g/ml, kg/l, g/l, mg/l, t/m3, lb/ft3, lb/in3, lb/gal, oz/gal |
+| Fuel economy | mpg, mpg-uk, l/100km, **km/l**, mi/l |
 
 Reference factors (exact where the definition is exact):
 
@@ -302,6 +321,15 @@ Reference factors (exact where the definition is exact):
   119.8264273 kg/m3. `oz` in `oz/gal` is the avoirdupois ounce (a
   mass, 1/16 lb), not the fluid ounce, so 16 oz/gal = 1 lb/gal.
   Density is its own category: `kg/m3` does not convert to `kg`.
+- Fuel economy: the base unit is km/l. `mpg`, `mpg-uk`, `km/l` and
+  `mi/l` are distance per volume (bigger is thriftier), but
+  `l/100km` is volume per distance (bigger is thirstier), so it
+  converts by reciprocal: l/100km = 235.214583.../mpg and
+  l/100km = 282.480936.../mpg-uk. Plain `mpg` uses the US gallon
+  (3.785411784 l exactly, so 1 mpg = 0.4251437074 km/l); `mpg-uk`
+  uses the imperial gallon (4.54609 l exactly, so 1 mpg-uk =
+  0.3540061899 km/l) — the same car shows a higher mpg-uk number
+  than mpg number, so do not mix the two up.
 - Weight: 1 lb = 0.45359237 kg and 1 oz = 0.028349523125 kg (exact,
   avoirdupois). `ton` is the US short ton, exactly 2000 lb =
   907.18474 kg; `tonne` (`t`) is the metric tonne, 1000 kg; `ukton`
@@ -311,9 +339,10 @@ Reference factors (exact where the definition is exact):
 ## Honest limits
 
 - **US customary volume only.** `gal`, `qt`, `pt`, `cup`, `tsp`, `tbsp` and
-  `floz` are the US definitions. There is no imperial (UK) gallon — a UK
-  gallon is 4.54609 l, not 3.78541 l — so do not use this for UK recipes
-  or fuel figures without converting first.
+  `floz` are the US definitions. There is no imperial (UK) gallon in the
+  volume category — a UK gallon is 4.54609 l, not 3.78541 l — so do not
+  use `gal` for UK recipes. The one place the imperial gallon does
+  appear is fuel economy, as `mpg-uk`; plain `mpg` is the US gallon.
 - **Time is calendar-naive.** A `day` is always exactly 24 hours and a
   `week` exactly 7 days. It does not handle leap seconds, daylight-saving
   transitions, months, or years (whose lengths vary).
@@ -337,7 +366,11 @@ Reference factors (exact where the definition is exact):
   is rejected instead of printing `inf`, and one too small (below
   the smallest subnormal double) is rejected instead of printing a
   silent `0` for a non-zero input.
-- **No currency.** Only the fifteen categories above.
+- **Zero fuel economy has no l/100km figure.** `0 mpg` in `l/100km`
+  (and `0 l/100km` in `mpg`) would be infinite consumption/economy,
+  so it is rejected with an error instead of printing `inf`; zero
+  still converts to zero between `mpg`, `mpg-uk`, `km/l` and `mi/l`.
+- **No currency.** Only the sixteen categories above.
 - **Offline by design.** Nothing is fetched, logged, or sent anywhere.
 
 ## License
