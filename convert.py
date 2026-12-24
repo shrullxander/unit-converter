@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density, fuel economy.
+"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density, fuel economy, volume flow.
 
 Usage:
     python convert.py <value> <from_unit> <to_unit>
@@ -35,6 +35,10 @@ Examples:
     python convert.py 30 mpg l/100km  -> 30 mpg = 7.840486111 l/100km
     python convert.py 8 l/100km mpg   -> 8 l/100km = 29.40182292 mpg
     python convert.py 30 mpg-uk l/100km -> 30 mpg-uk = 9.416031211 l/100km
+    python convert.py 60 l/min l/s    -> 60 l/min = 1 l/s
+    python convert.py 1 m3/h l/min    -> 1 m3/h = 16.66666667 l/min
+    python convert.py 10 gal/min l/min -> 10 gal/min = 37.85411784 l/min
+    python convert.py 1 ft3/s l/s     -> 1 ft3/s = 28.31684659 l/s
 
 Data units come in two families that must not be mixed up: decimal
 (SI) KB/MB/GB/... are powers of 1000, binary (IEC) KiB/MiB/GiB/...
@@ -50,6 +54,12 @@ l/100km = 235.214583.../mpg. Plain "mpg" uses the US gallon
 (3.785411784 l); "mpg-uk" uses the imperial gallon (4.54609 l), so
 the same car shows a higher mpg-uk number than mpg number.
 
+Volume flow is its own category (base m3/s): "l/min" does not
+convert to "l" or "min". The gallon in "gal/min" (gpm) and "gal/h"
+is the US gallon (3.785411784 l), like the volume category's "gal"
+— there is no imperial-gallon flow unit. "ft3/s" is the cfs of
+river-flow figures and "ft3/min" the cfm of fan ratings.
+
 Python 3.10+, standard library only, no network access.
 """
 
@@ -57,12 +67,12 @@ import argparse
 import math
 import sys
 
-__version__ = "1.14.0"
+__version__ = "1.15.0"
 
 # Base-unit factors: value in unit * factor = value in base unit.
 # Base units: metre, square metre, kilogram, litre, second, metre/second,
 # byte, pascal, hertz, joule, watt, radian, newton metre,
-# kilogram per cubic metre.
+# kilogram per cubic metre, cubic metre per second.
 UNITS = {
     "length": {
         "mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0,
@@ -207,6 +217,26 @@ UNITS = {
         "lb/in3": 0.45359237 / 0.0254 ** 3,
         "lb/gal": 0.45359237 / 0.003785411784,
         "oz/gal": 0.45359237 / 16.0 / 0.003785411784,
+    },
+    # Volume flow, base cubic metre per second. The metric units are
+    # exact scalings of the litre (1 l = 0.001 m3 exactly, 1 ml =
+    # 1 cm3 = 1e-6 m3) over exact minutes/hours, so 60 l/min = 1 l/s
+    # and 1 m3/h = 1000/60 l/min. The gallon is the US gallon,
+    # 3.785411784 l = 0.003785411784 m3 exactly, as in the volume
+    # category, so 1 gal/min (gpm) is exactly 3.785411784 l/min; the
+    # imperial gallon does not appear here. The cubic units derive
+    # from 1 ft = 0.3048 m and 1 in = 0.0254 m exactly, so 1 ft3/s
+    # (cfs) = 0.3048^3 m3/s = 28.316846592 l/s and 1 in3/s =
+    # 16.387064 ml/s. Volume flow is its own category: "l/min" does
+    # not convert to "l", "min" or "km/h".
+    "volume-flow": {
+        "ml/s": 1e-6, "cm3/s": 1e-6,
+        "l/s": 0.001, "l/min": 0.001 / 60.0, "l/h": 0.001 / 3600.0,
+        "m3/s": 1.0, "m3/min": 1.0 / 60.0, "m3/h": 1.0 / 3600.0,
+        "gal/min": 0.003785411784 / 60.0,
+        "gal/h": 0.003785411784 / 3600.0,
+        "ft3/s": 0.3048 ** 3, "ft3/min": 0.3048 ** 3 / 60.0,
+        "in3/s": 0.0254 ** 3,
     },
 }
 
@@ -407,6 +437,12 @@ ALIASES = {
     # spaceless: "arc minute" lands on "arcminute". "mil" is the
     # canonical NATO angular mil, so only its plural needs an alias.)
     "degree": "deg", "degrees": "deg",
+    # The bare degree symbol is the standard spelling of the angle
+    # unit, but it used to be rejected as unknown ("90 ° rad" ->
+    # error) even though "deg" and the temperature forms "°C"/"°F"
+    # worked. (No prime symbols for arcmin/arcsec: ′/″ also spell
+    # feet/inches, so they stay unaliased rather than guess.)
+    "°": "deg",
     "radian": "rad", "radians": "rad",
     "gradian": "grad", "gradians": "grad", "gon": "grad", "gons": "grad",
     "revolution": "turn", "revolutions": "turn",
@@ -533,6 +569,60 @@ ALIASES = {
     "miperliter": "mi/l", "miperlitre": "mi/l",
     "milesperliter": "mi/l", "milesperlitre": "mi/l",
     "mileperliter": "mi/l", "mileperlitre": "mi/l",
+    # volume flow (normalise() lower-cases and strips spaces, so keys
+    # are spaceless: "liters per minute" lands on "litersperminute",
+    # "gallons per minute" on "gallonsperminute". Superscript and
+    # caret forms are NOT stripped, so "m³/h" and "m^3/h" each need
+    # their own key, like the density forms above. "gpm"/"gph" are
+    # the US-gallon forms, matching "gal/min"/"gal/h"; "cfs" and
+    # "cfm" are cubic feet per second/minute; "cumec" is the
+    # hydrology name for 1 m3/s.)
+    "milliliterpersecond": "ml/s", "milliliterspersecond": "ml/s",
+    "millilitrepersecond": "ml/s", "millilitrespersecond": "ml/s",
+    "mlpersecond": "ml/s", "mlps": "ml/s",
+    "cm³/s": "cm3/s", "cm^3/s": "cm3/s",
+    "cubiccentimeterpersecond": "cm3/s",
+    "cubiccentimeterspersecond": "cm3/s",
+    "cubiccentimetrepersecond": "cm3/s",
+    "cubiccentimetrespersecond": "cm3/s",
+    "cc/s": "cm3/s", "ccpersecond": "cm3/s",
+    "literpersecond": "l/s", "literspersecond": "l/s",
+    "litrepersecond": "l/s", "litrespersecond": "l/s",
+    "lpersecond": "l/s", "lps": "l/s",
+    "literperminute": "l/min", "litersperminute": "l/min",
+    "litreperminute": "l/min", "litresperminute": "l/min",
+    "lperminute": "l/min", "lpermin": "l/min", "lpm": "l/min",
+    "literperhour": "l/h", "litersperhour": "l/h",
+    "litreperhour": "l/h", "litresperhour": "l/h",
+    "lperhour": "l/h", "lph": "l/h",
+    "m³/s": "m3/s", "m^3/s": "m3/s",
+    "cubicmeterpersecond": "m3/s", "cubicmeterspersecond": "m3/s",
+    "cubicmetrepersecond": "m3/s", "cubicmetrespersecond": "m3/s",
+    "m3persecond": "m3/s", "cumec": "m3/s", "cumecs": "m3/s",
+    "cms": "m3/s",
+    "m³/min": "m3/min", "m^3/min": "m3/min",
+    "cubicmeterperminute": "m3/min", "cubicmetersperminute": "m3/min",
+    "cubicmetreperminute": "m3/min", "cubicmetresperminute": "m3/min",
+    "m3perminute": "m3/min", "m3permin": "m3/min",
+    "m³/h": "m3/h", "m^3/h": "m3/h",
+    "cubicmeterperhour": "m3/h", "cubicmetersperhour": "m3/h",
+    "cubicmetreperhour": "m3/h", "cubicmetresperhour": "m3/h",
+    "m3perhour": "m3/h",
+    "gallonperminute": "gal/min", "gallonsperminute": "gal/min",
+    "galperminute": "gal/min", "galpermin": "gal/min",
+    "gpm": "gal/min", "usgpm": "gal/min",
+    "gallonperhour": "gal/h", "gallonsperhour": "gal/h",
+    "galperhour": "gal/h", "gph": "gal/h", "usgph": "gal/h",
+    "ft³/s": "ft3/s", "ft^3/s": "ft3/s",
+    "cubicfootpersecond": "ft3/s", "cubicfeetpersecond": "ft3/s",
+    "ft3persecond": "ft3/s", "cfs": "ft3/s",
+    "ft³/min": "ft3/min", "ft^3/min": "ft3/min",
+    "cubicfootperminute": "ft3/min", "cubicfeetperminute": "ft3/min",
+    "ft3perminute": "ft3/min", "ft3permin": "ft3/min",
+    "cfm": "ft3/min",
+    "in³/s": "in3/s", "in^3/s": "in3/s",
+    "cubicinchpersecond": "in3/s", "cubicinchespersecond": "in3/s",
+    "in3persecond": "in3/s",
 }
 
 
@@ -755,9 +845,14 @@ def list_units(category: str | None) -> str:
     # "fuel economy", "fuel_economy", "fueleconomy" and plain "fuel"
     # all mean the fuel-economy category, whose canonical name is
     # the hyphenated one convert() reports in error messages.
-    if cat.replace(" ", "").replace("_", "").replace("-", "") in (
-            "fuel", "fueleconomy"):
+    squashed = cat.replace(" ", "").replace("_", "").replace("-", "")
+    if squashed in ("fuel", "fueleconomy"):
         cat = "fuel-economy"
+    # Likewise "volume flow", "volume_flow", "volumeflow", plain
+    # "flow" and "volumetric flow" all mean the volume-flow
+    # category, whose canonical name is the hyphenated one.
+    if squashed in ("flow", "volumeflow", "volumetricflow"):
+        cat = "volume-flow"
     if cat == "temperature":
         return "temperature: c, f, k"
     if cat == "fuel-economy":
@@ -881,7 +976,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="convert.py",
         description=(
             "Offline unit converter for length, area, weight, volume, "
-            "temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density, and fuel economy."
+            "temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density, fuel economy, and volume flow."
         ),
     )
     # "value" is deliberately a plain string, NOT type=float: with
@@ -900,7 +995,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--list-units", nargs="?", const="__all__",
                         default=None, metavar="CATEGORY",
                         help="list units, optionally for one category "
-                             "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density, fuel-economy)")
+                             "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density, fuel-economy, volume-flow)")
     parser.add_argument("--precision", metavar="N", default=None,
                         help="decimal places in the output, 0-15 "
                              "(default: up to 10 significant digits); "

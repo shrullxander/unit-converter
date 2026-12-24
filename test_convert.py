@@ -11,7 +11,8 @@ the energy units (J/kJ/MJ/GJ/Wh/kWh/cal/kcal/BTU), the power units
 units (Nm/kNm/Ncm/lbf-ft/lbf-in/kgf-m/ozf-in), the density
 units (kg/m3, g/cm3, lb/ft3, lb/gal, ...), the fuel-economy units
 (mpg/mpg-uk/l/100km/km/l/mi/l, including the reciprocal l/100km
-direction), the bit units
+direction), the volume-flow units (ml/s, l/min, m3/h, gal/min,
+ft3/s, ...), the bit units
 (bit/kbit/Mbit/.../kibit/Mibit/...) in the data category, the US short
 ton / UK long ton / metric tonne distinction, the negative-value
 rejection for non-temperature categories, and the error paths (unknown
@@ -647,12 +648,14 @@ class TonFixTest(unittest.TestCase):
 
 
 class VersionTest(unittest.TestCase):
-    def test_version_is_1_14_0(self):
-        self.assertEqual(__version__, "1.14.0")
+    def test_version_is_1_15_0(self):
+        self.assertEqual(__version__, "1.15.0")
         self.assertIn("angle", UNITS)
         self.assertIn("bit", UNITS["data"])
         self.assertIn("mpg", FUEL_ECONOMY)
         self.assertIn("l/100km", FUEL_ECONOMY)
+        self.assertIn("volume-flow", UNITS)
+        self.assertIn("l/min", UNITS["volume-flow"])
 
 
 class NegativeValuesTest(unittest.TestCase):
@@ -1188,6 +1191,135 @@ class DegreeSymbolFixTest(unittest.TestCase):
         # Kelvin takes no degree symbol, so "°K" stays unknown.
         with self.assertRaisesRegex(ValueError, "unknown unit"):
             convert(0, "°K", "C")
+
+
+class VolumeFlowTest(unittest.TestCase):
+    # Base unit m3/s. Exact definitions: 1 l = 0.001 m3, 1 ml =
+    # 1 cm3 = 1e-6 m3, 1 US gal = 3.785411784 l, 1 ft = 0.3048 m,
+    # 1 in = 0.0254 m; a minute is 60 s and an hour 3600 s.
+    def test_metric_reference_values(self):
+        self.assertEqual(convert(60, "l/min", "l/s"), 1)
+        self.assertEqual(convert(3600, "l/h", "l/s"), 1)
+        self.assertEqual(convert(1000, "ml/s", "l/s"), 1)
+        self.assertEqual(convert(1, "cm3/s", "ml/s"), 1)
+        self.assertEqual(convert(1, "m3/s", "l/s"), 1000)
+        self.assertEqual(convert(1, "m3/s", "l/min"), 60000)
+        self.assertEqual(convert(1, "m3/s", "m3/h"), 3600)
+        self.assertEqual(convert(1, "m3/min", "m3/h"), 60)
+        self.assertAlmostEqual(convert(1, "m3/h", "l/min"),
+                               1000 / 60, places=12)
+        self.assertAlmostEqual(convert(60, "l/min", "m3/h"), 3.6)
+        self.assertAlmostEqual(convert(1, "l/min", "m3/s"),
+                               0.001 / 60, places=15)
+        self.assertEqual(convert(0, "l/min", "gal/min"), 0)
+
+    def test_imperial_reference_values(self):
+        # The gallon is the US gallon, as in the volume category:
+        # 1 gal/min (gpm) is exactly 3.785411784 l/min, not the
+        # imperial-gallon 4.54609 l/min.
+        self.assertAlmostEqual(convert(1, "gal/min", "l/min"),
+                               3.785411784, places=12)
+        self.assertAlmostEqual(convert(1, "gal/min", "l/s"),
+                               0.0630901964, places=12)
+        self.assertEqual(convert(60, "gal/h", "gal/min"), 1)
+        self.assertAlmostEqual(convert(1, "l/s", "gal/min"),
+                               15.850323141488904, places=12)
+        # 1 ft3 = 0.3048^3 m3, so 1 cfs = 28.316846592 l/s exactly
+        # and 1 cfm is a sixtieth of that.
+        self.assertAlmostEqual(convert(1, "ft3/s", "l/s"),
+                               28.316846592, places=12)
+        self.assertAlmostEqual(convert(1, "ft3/min", "l/s"),
+                               0.4719474432, places=12)
+        self.assertEqual(convert(60, "ft3/min", "ft3/s"), 1)
+        # 1 in3 = 2.54^3 cm3 = 16.387064 ml exactly.
+        self.assertAlmostEqual(convert(1, "in3/s", "ml/s"),
+                               16.387064, places=12)
+        self.assertAlmostEqual(convert(1728, "in3/s", "ft3/s"), 1)
+
+    def test_aliases(self):
+        self.assertEqual(convert(60, "liters per minute", "l/s"), 1)
+        self.assertEqual(convert(60, "litres per minute", "l/min"), 60)
+        self.assertEqual(convert(1, "lpm", "l/min"), 1)
+        self.assertEqual(convert(1, "lps", "l/s"), 1)
+        self.assertEqual(convert(1, "lph", "l/h"), 1)
+        self.assertEqual(convert(1000, "milliliters per second", "l/s"), 1)
+        self.assertEqual(convert(1, "cc/s", "ml/s"), 1)
+        self.assertEqual(convert(1, "m³/h", "m3/h"), 1)
+        self.assertEqual(convert(1, "m^3/s", "m3/s"), 1)
+        self.assertEqual(convert(1, "cubic meters per hour", "m3/h"), 1)
+        self.assertEqual(convert(1, "cumec", "m3/s"), 1)
+        self.assertAlmostEqual(convert(10, "gallons per minute", "l/min"),
+                               37.85411784, places=10)
+        self.assertEqual(convert(1, "gpm", "gal/min"), 1)
+        self.assertEqual(convert(1, "gph", "gal/h"), 1)
+        self.assertEqual(convert(1, "cfs", "ft3/s"), 1)
+        self.assertEqual(convert(1, "cfm", "ft3/min"), 1)
+        self.assertEqual(convert(1, "cubic feet per minute", "ft3/min"), 1)
+        self.assertEqual(convert(1, "ft³/s", "ft3/s"), 1)
+        self.assertEqual(convert(1, "cubic inches per second", "in3/s"), 1)
+        # Case-insensitive like every other unit ("L/min", "GPM").
+        self.assertEqual(convert(60, "L/MIN", "L/S"), 1)
+        self.assertEqual(convert(1, "GPM", "gal/min"), 1)
+
+    def test_volume_flow_is_its_own_category(self):
+        self.assertEqual(find_category("l/min"), "volume-flow")
+        self.assertEqual(find_category("m3/h"), "volume-flow")
+        self.assertEqual(find_category("gal/min"), "volume-flow")
+        for args in ((1, "l/min", "l"), (1, "l/min", "min"),
+                     (1, "m3/h", "km/h"), (1, "gal/min", "gal"),
+                     (1, "ft3/s", "ft/s"), (1, "l/s", "mpg")):
+            with self.assertRaisesRegex(ValueError, "cannot convert",
+                                        msg=str(args)):
+                convert(*args)
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-10, "l/min", "l/s")
+
+    def test_list_units_cli_precision_and_repl(self):
+        self.assertEqual(
+            list_units("volume-flow"),
+            "volume-flow: ml/s, cm3/s, l/s, l/min, l/h, m3/s, m3/min, "
+            "m3/h, gal/min, gal/h, ft3/s, ft3/min, in3/s")
+        for name in ("volume flow", "volume_flow", "volumeflow",
+                     "flow", "volumetric flow"):
+            self.assertEqual(list_units(name), list_units("volume-flow"))
+        self.assertIn("volume-flow: ml/s", list_units(None))
+        self.assertEqual(main(["60", "l/min", "l/s"]), 0)
+        self.assertEqual(main(["1", "m3/h", "l/min"]), 0)
+        self.assertEqual(main(["--list-units", "volume-flow"]), 0)
+        out_buf = io.StringIO()
+        with contextlib.redirect_stdout(out_buf):
+            code = main(["1", "m3/h", "l/min", "--precision", "2"])
+        self.assertEqual((code, out_buf.getvalue().strip()),
+                         (0, "1.00 m3/h = 16.67 l/min"))
+        out = io.StringIO()
+        code = interactive_loop(
+            io.StringIO("60 liters per minute l/s\n"
+                        "10 gallons per minute l/min\n"
+                        "1 cubic feet per minute ft3/s\n"
+                        "list volume flow\nquit\n"), out)
+        self.assertEqual(code, 0)
+        self.assertIn("60 liters per minute = 1 l/s", out.getvalue())
+        self.assertIn("10 gallons per minute = 37.85411784 l/min",
+                      out.getvalue())
+        self.assertIn("1 cubic feet per minute = 0.01666666667 ft3/s",
+                      out.getvalue())
+        self.assertIn("volume-flow: ml/s", out.getvalue())
+
+
+class DegreeSymbolAngleFixTest(unittest.TestCase):
+    def test_bare_degree_symbol_is_the_angle_unit(self):
+        # REGRESSION: "90 ° rad" failed with "unknown unit: '°'"
+        # (exit 2), even though "90 deg rad" worked and the
+        # temperature forms "°C"/"°F" were accepted — the standard
+        # symbol for the angle unit itself was the one form rejected.
+        self.assertAlmostEqual(convert(90, "°", "rad"), math.pi / 2)
+        self.assertEqual(convert(180, "°", "deg"), 180)
+        self.assertEqual(convert(360, "°", "turn"), 1)
+        self.assertEqual(main(["90", "°", "rad"]), 0)
+        # ... while "°C" still means temperature, not angle.
+        self.assertEqual(convert(0, "°C", "F"), 32)
+        with self.assertRaisesRegex(ValueError, "cannot convert"):
+            convert(90, "°", "C")
 
 
 if __name__ == "__main__":

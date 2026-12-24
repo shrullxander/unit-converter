@@ -1,9 +1,9 @@
 # unit-converter
 
 Offline command-line unit converter for length, area, weight, volume, temperature,
-time, speed, data, pressure, frequency, energy, power, angle, torque, density, and
-fuel economy. Python 3.10+, standard library only, no network access, no
-dependencies to install. Version 1.14.0.
+time, speed, data, pressure, frequency, energy, power, angle, torque, density,
+fuel economy, and volume flow. Python 3.10+, standard library only, no network
+access, no dependencies to install. Version 1.15.0.
 
 ## Usage
 
@@ -168,6 +168,18 @@ $ python convert.py 15 km/l mpg
 $ python convert.py 0 "°C" "°F"
 0 °C = 32 °F
 
+$ python convert.py 60 l/min l/s
+60 l/min = 1 l/s
+
+$ python convert.py 1 m3/h l/min
+1 m3/h = 16.66666667 l/min
+
+$ python convert.py 10 gal/min l/min
+10 gal/min = 37.85411784 l/min
+
+$ python convert.py 1 ft3/s l/s
+1 ft3/s = 28.31684659 l/s
+
 $ python convert.py --list-units
 length: mm, cm, m, km, in, ft, yd, mi
 area: cm2, m2, km2, ha, acre, sqft, sqmi
@@ -183,6 +195,7 @@ power: w, kw, mw, gw, hp, btu/h
 angle: rad, deg, grad, turn, arcmin, arcsec, mil
 torque: nm, knm, ncm, lbf-ft, lbf-in, kgf-m, ozf-in
 density: kg/m3, g/cm3, g/ml, kg/l, g/l, mg/l, t/m3, lb/ft3, lb/in3, lb/gal, oz/gal
+volume-flow: ml/s, cm3/s, l/s, l/min, l/h, m3/s, m3/min, m3/h, gal/min, gal/h, ft3/s, ft3/min, in3/s
 fuel-economy: mpg, mpg-uk, l/100km, km/l, mi/l
 temperature: c, f, k
 
@@ -221,6 +234,9 @@ density: kg/m3, g/cm3, g/ml, kg/l, g/l, mg/l, t/m3, lb/ft3, lb/in3, lb/gal, oz/g
 
 $ python convert.py --list-units fuel-economy
 fuel-economy: mpg, mpg-uk, l/100km, km/l, mi/l
+
+$ python convert.py --list-units volume-flow
+volume-flow: ml/s, cm3/s, l/s, l/min, l/h, m3/s, m3/min, m3/h, gal/min, gal/h, ft3/s, ft3/min, in3/s
 ```
 
 Units are case-insensitive, and common full names work too
@@ -233,7 +249,8 @@ Units are case-insensitive, and common full names work too
 `arc minutes`, `short tons`, `long tons`, `newton meters`, `pound-feet`,
 `foot-pounds`, `inch pounds`, `kg/m³`, `g/cc`, `pounds per cubic foot`, `m²`,
 `miles per gallon`, `imperial mpg`, `liters per 100 km`,
-`degrees celsius`, `°C`, `°F`, ...).
+`liters per minute`, `gallons per minute`, `gpm`, `cfm`, `m³/h`,
+`degrees celsius`, `°C`, `°F`, `°`, ...).
 Data units come in two families: decimal KB/MB/GB/... are powers of 1000,
 binary KiB/MiB/GiB/... are powers of 1024 — so `1 KB = 1000 B` but
 `1 KiB = 1024 B`, and the two convert between each other like any other pair.
@@ -270,6 +287,7 @@ error: unknown unit: 'parsec'
 | Torque      | **nm**, knm, ncm, lbf-ft, lbf-in, kgf-m, ozf-in |
 | Density     | **kg/m3**, g/cm3, g/ml, kg/l, g/l, mg/l, t/m3, lb/ft3, lb/in3, lb/gal, oz/gal |
 | Fuel economy | mpg, mpg-uk, l/100km, **km/l**, mi/l |
+| Volume flow | ml/s, cm3/s, l/s, l/min, l/h, **m3/s**, m3/min, m3/h, gal/min, gal/h, ft3/s, ft3/min, in3/s |
 
 Reference factors (exact where the definition is exact):
 
@@ -330,6 +348,16 @@ Reference factors (exact where the definition is exact):
   uses the imperial gallon (4.54609 l exactly, so 1 mpg-uk =
   0.3540061899 km/l) — the same car shows a higher mpg-uk number
   than mpg number, so do not mix the two up.
+- Volume flow: the base unit is m3/s. The metric units are exact
+  scalings of the litre (1 l = 0.001 m3, 1 ml = 1 cm3 = 1e-6 m3)
+  over exact minutes/hours, so 60 l/min = 1 l/s and 1 m3/h =
+  16.66666667 l/min. The gallon in `gal/min` (gpm) and `gal/h` is
+  the US gallon (3.785411784 l exactly, so 1 gpm = 3.785411784
+  l/min); there is no imperial-gallon flow unit. `ft3/s` (cfs) =
+  0.3048³ m3/s = 28.316846592 l/s, `ft3/min` (cfm) is a sixtieth of
+  that, and 1 in3/s = 16.387064 ml/s (exact, from 1 ft = 0.3048 m
+  and 1 in = 0.0254 m). Volume flow is its own category: `l/min`
+  does not convert to `l` or `min`.
 - Weight: 1 lb = 0.45359237 kg and 1 oz = 0.028349523125 kg (exact,
   avoirdupois). `ton` is the US short ton, exactly 2000 lb =
   907.18474 kg; `tonne` (`t`) is the metric tonne, 1000 kg; `ukton`
@@ -343,6 +371,8 @@ Reference factors (exact where the definition is exact):
   volume category — a UK gallon is 4.54609 l, not 3.78541 l — so do not
   use `gal` for UK recipes. The one place the imperial gallon does
   appear is fuel economy, as `mpg-uk`; plain `mpg` is the US gallon.
+  The same applies to volume flow: `gal/min` (gpm) and `gal/h` use
+  the US gallon, with no imperial-gallon flow unit.
 - **Time is calendar-naive.** A `day` is always exactly 24 hours and a
   `week` exactly 7 days. It does not handle leap seconds, daylight-saving
   transitions, months, or years (whose lengths vary).
@@ -370,7 +400,7 @@ Reference factors (exact where the definition is exact):
   (and `0 l/100km` in `mpg`) would be infinite consumption/economy,
   so it is rejected with an error instead of printing `inf`; zero
   still converts to zero between `mpg`, `mpg-uk`, `km/l` and `mi/l`.
-- **No currency.** Only the sixteen categories above.
+- **No currency.** Only the seventeen categories above.
 - **Offline by design.** Nothing is fetched, logged, or sent anywhere.
 
 ## License
