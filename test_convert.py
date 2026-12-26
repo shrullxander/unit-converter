@@ -12,7 +12,7 @@ units (Nm/kNm/Ncm/lbf-ft/lbf-in/kgf-m/ozf-in), the density
 units (kg/m3, g/cm3, lb/ft3, lb/gal, ...), the fuel-economy units
 (mpg/mpg-uk/l/100km/km/l/mi/l, including the reciprocal l/100km
 direction), the volume-flow units (ml/s, l/min, m3/h, gal/min,
-ft3/s, ...), the bit units
+ft3/s, ...), the illuminance units (lux/fc/mlx/klx/ph/nx), the bit units
 (bit/kbit/Mbit/.../kibit/Mibit/...) in the data category, the US short
 ton / UK long ton / metric tonne distinction, the negative-value
 rejection for non-temperature categories, and the error paths (unknown
@@ -648,8 +648,8 @@ class TonFixTest(unittest.TestCase):
 
 
 class VersionTest(unittest.TestCase):
-    def test_version_is_1_15_0(self):
-        self.assertEqual(__version__, "1.15.0")
+    def test_version_is_1_16_0(self):
+        self.assertEqual(__version__, "1.16.0")
         self.assertIn("angle", UNITS)
         self.assertIn("bit", UNITS["data"])
         self.assertIn("mpg", FUEL_ECONOMY)
@@ -1320,6 +1320,107 @@ class DegreeSymbolAngleFixTest(unittest.TestCase):
         self.assertEqual(convert(0, "°C", "F"), 32)
         with self.assertRaisesRegex(ValueError, "cannot convert"):
             convert(90, "°", "C")
+
+
+class IlluminanceTest(unittest.TestCase):
+    # Base unit lux (1 lm/m2). 1 fc = 1 lm/ft2 and 1 ft = 0.3048 m
+    # exactly, so 1 fc = 1/0.09290304 = 10.763910416709722 lux.
+    # 1 ph = 1 lm/cm2 = 10000 lux; 1 nx = 1 mlx = 0.001 lux.
+    def test_reference_values(self):
+        self.assertAlmostEqual(convert(1, "fc", "lux"),
+                               10.763910416709722, places=12)
+        self.assertAlmostEqual(convert(1, "lux", "fc"), 0.09290304,
+                               places=12)
+        self.assertAlmostEqual(convert(100, "fc", "lux"),
+                               1076.3910416709722, places=9)
+        self.assertAlmostEqual(convert(500, "lux", "fc"), 46.45152,
+                               places=10)
+        self.assertEqual(convert(1, "ph", "lux"), 10000)
+        self.assertAlmostEqual(convert(1, "ph", "fc"), 929.0304,
+                               places=10)
+        self.assertEqual(convert(1000, "mlx", "lux"), 1)
+        self.assertEqual(convert(1000, "nx", "lux"), 1)
+        self.assertEqual(convert(1, "nx", "mlx"), 1)
+        self.assertEqual(convert(1, "klx", "lux"), 1000)
+        self.assertEqual(convert(0, "lux", "fc"), 0)
+
+    def test_aliases(self):
+        self.assertAlmostEqual(convert(1, "foot candle", "lux"),
+                               10.763910416709722, places=12)
+        self.assertAlmostEqual(convert(1, "foot-candles", "lux"),
+                               10.763910416709722, places=12)
+        self.assertEqual(convert(1, "lx", "lux"), 1)
+        self.assertEqual(convert(1, "lm/m2", "lux"), 1)
+        self.assertEqual(convert(1, "lm/m²", "lux"), 1)
+        self.assertEqual(convert(1, "lumens per square metre", "lux"), 1)
+        self.assertEqual(convert(1, "meter-candle", "lux"), 1)
+        self.assertEqual(convert(1, "lm/ft2", "fc"), 1)
+        self.assertEqual(convert(1, "lumens per square foot", "fc"), 1)
+        self.assertEqual(convert(1, "lm/cm2", "ph"), 1)
+        self.assertEqual(convert(1, "millilux", "mlx"), 1)
+        self.assertEqual(convert(1, "kilolux", "klx"), 1)
+        self.assertEqual(convert(1, "nox", "nx"), 1)
+        # Case-insensitive like every other unit.
+        self.assertAlmostEqual(convert(1, "FC", "LUX"),
+                               10.763910416709722, places=12)
+
+    def test_illuminance_is_its_own_category(self):
+        self.assertEqual(find_category("lux"), "illuminance")
+        self.assertEqual(find_category("fc"), "illuminance")
+        for args in ((1, "lux", "m2"), (1, "fc", "ft"),
+                     (1, "lux", "w"), (1, "ph", "pa")):
+            with self.assertRaisesRegex(ValueError, "cannot convert",
+                                        msg=str(args)):
+                convert(*args)
+        # The foot-lambert is luminance, not illuminance: it must
+        # stay unknown rather than silently convert as if it were
+        # a foot-candle.
+        with self.assertRaisesRegex(ValueError, "unknown unit"):
+            convert(1, "foot-lambert", "lux")
+        with self.assertRaisesRegex(ValueError, "is negative"):
+            convert(-10, "lux", "fc")
+
+    def test_list_units_cli_precision_and_repl(self):
+        self.assertEqual(list_units("illuminance"),
+                         "illuminance: lux, fc, mlx, klx, ph, nx")
+        self.assertIn("illuminance: lux, fc", list_units(None))
+        out_buf = io.StringIO()
+        with contextlib.redirect_stdout(out_buf):
+            code = main(["1", "fc", "lux"])
+        self.assertEqual((code, out_buf.getvalue().strip()),
+                         (0, "1 fc = 10.76391042 lux"))
+        out_buf = io.StringIO()
+        with contextlib.redirect_stdout(out_buf):
+            code = main(["500", "lux", "fc", "--precision", "2"])
+        self.assertEqual((code, out_buf.getvalue().strip()),
+                         (0, "500.00 lux = 46.45 fc"))
+        self.assertEqual(main(["--list-units", "illuminance"]), 0)
+        out = io.StringIO()
+        code = interactive_loop(
+            io.StringIO("1 foot candle lux\n"
+                        "500 lux foot candle\n"
+                        "list illuminance\nquit\n"), out)
+        self.assertEqual(code, 0)
+        self.assertIn("1 foot candle = 10.76391042 lux", out.getvalue())
+        self.assertIn("500 lux = 46.45152 foot candle", out.getvalue())
+        self.assertIn("illuminance: lux, fc, mlx, klx, ph, nx",
+                      out.getvalue())
+
+
+class WhitespaceNormaliseFixTest(unittest.TestCase):
+    def test_tab_and_nbsp_inside_a_unit(self):
+        # REGRESSION: normalise() stripped only the ASCII space, so
+        # a unit pasted with a tab or a non-breaking space inside
+        # it ("fl\\toz", "square\\u00a0foot") failed with "unknown
+        # unit" (exit 2) even though the same unit with a plain
+        # space worked.
+        self.assertAlmostEqual(convert(1, "fl\toz", "ml"),
+                               29.5735295625, places=12)
+        self.assertAlmostEqual(convert(1, "square\u00a0foot", "m2"),
+                               0.09290304, places=12)
+        self.assertEqual(convert(60, "km\t/\th", "m/s"),
+                         convert(60, "km/h", "m/s"))
+        self.assertEqual(main(["1", "fl\toz", "ml"]), 0)
 
 
 if __name__ == "__main__":

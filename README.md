@@ -2,8 +2,8 @@
 
 Offline command-line unit converter for length, area, weight, volume, temperature,
 time, speed, data, pressure, frequency, energy, power, angle, torque, density,
-fuel economy, and volume flow. Python 3.10+, standard library only, no network
-access, no dependencies to install. Version 1.15.0.
+fuel economy, volume flow, and illuminance. Python 3.10+, standard library
+only, no network access, no dependencies to install. Version 1.16.0.
 
 ## Usage
 
@@ -180,6 +180,12 @@ $ python convert.py 10 gal/min l/min
 $ python convert.py 1 ft3/s l/s
 1 ft3/s = 28.31684659 l/s
 
+$ python convert.py 1 fc lux
+1 fc = 10.76391042 lux
+
+$ python convert.py 500 lux fc
+500 lux = 46.45152 fc
+
 $ python convert.py --list-units
 length: mm, cm, m, km, in, ft, yd, mi
 area: cm2, m2, km2, ha, acre, sqft, sqmi
@@ -196,6 +202,7 @@ angle: rad, deg, grad, turn, arcmin, arcsec, mil
 torque: nm, knm, ncm, lbf-ft, lbf-in, kgf-m, ozf-in
 density: kg/m3, g/cm3, g/ml, kg/l, g/l, mg/l, t/m3, lb/ft3, lb/in3, lb/gal, oz/gal
 volume-flow: ml/s, cm3/s, l/s, l/min, l/h, m3/s, m3/min, m3/h, gal/min, gal/h, ft3/s, ft3/min, in3/s
+illuminance: lux, fc, mlx, klx, ph, nx
 fuel-economy: mpg, mpg-uk, l/100km, km/l, mi/l
 temperature: c, f, k
 
@@ -237,6 +244,9 @@ fuel-economy: mpg, mpg-uk, l/100km, km/l, mi/l
 
 $ python convert.py --list-units volume-flow
 volume-flow: ml/s, cm3/s, l/s, l/min, l/h, m3/s, m3/min, m3/h, gal/min, gal/h, ft3/s, ft3/min, in3/s
+
+$ python convert.py --list-units illuminance
+illuminance: lux, fc, mlx, klx, ph, nx
 ```
 
 Units are case-insensitive, and common full names work too
@@ -250,6 +260,7 @@ Units are case-insensitive, and common full names work too
 `foot-pounds`, `inch pounds`, `kg/m³`, `g/cc`, `pounds per cubic foot`, `m²`,
 `miles per gallon`, `imperial mpg`, `liters per 100 km`,
 `liters per minute`, `gallons per minute`, `gpm`, `cfm`, `m³/h`,
+`foot candles`, `lm/m2`, `millilux`, `nox`,
 `degrees celsius`, `°C`, `°F`, `°`, ...).
 Data units come in two families: decimal KB/MB/GB/... are powers of 1000,
 binary KiB/MiB/GiB/... are powers of 1024 — so `1 KB = 1000 B` but
@@ -288,6 +299,7 @@ error: unknown unit: 'parsec'
 | Density     | **kg/m3**, g/cm3, g/ml, kg/l, g/l, mg/l, t/m3, lb/ft3, lb/in3, lb/gal, oz/gal |
 | Fuel economy | mpg, mpg-uk, l/100km, **km/l**, mi/l |
 | Volume flow | ml/s, cm3/s, l/s, l/min, l/h, **m3/s**, m3/min, m3/h, gal/min, gal/h, ft3/s, ft3/min, in3/s |
+| Illuminance | **lux**, fc, mlx, klx, ph, nx |
 
 Reference factors (exact where the definition is exact):
 
@@ -358,6 +370,15 @@ Reference factors (exact where the definition is exact):
   that, and 1 in3/s = 16.387064 ml/s (exact, from 1 ft = 0.3048 m
   and 1 in = 0.0254 m). Volume flow is its own category: `l/min`
   does not convert to `l` or `min`.
+- Illuminance: the base unit is the lux (1 lumen per square metre).
+  `fc` is the foot-candle (1 lumen per square foot), so with
+  1 ft = 0.3048 m exactly, 1 fc = 10.763910416709722 lux exactly.
+  `ph` (phot) is 1 lumen per square centimetre = 10,000 lux, `nx`
+  (nox) is exactly 1 millilux, and `mlx`/`klx` are decimal scalings.
+  Luminance units (foot-lambert, stilb) are a different quantity and
+  are not included — `foot-lambert` is an unknown unit here, not a
+  foot-candle. Illuminance is its own category: `lux` does not
+  convert to `m2`.
 - Weight: 1 lb = 0.45359237 kg and 1 oz = 0.028349523125 kg (exact,
   avoirdupois). `ton` is the US short ton, exactly 2000 lb =
   907.18474 kg; `tonne` (`t`) is the metric tonne, 1000 kg; `ukton`
@@ -400,7 +421,7 @@ Reference factors (exact where the definition is exact):
   (and `0 l/100km` in `mpg`) would be infinite consumption/economy,
   so it is rejected with an error instead of printing `inf`; zero
   still converts to zero between `mpg`, `mpg-uk`, `km/l` and `mi/l`.
-- **No currency.** Only the seventeen categories above.
+- **No currency.** Only the eighteen categories above.
 - **Offline by design.** Nothing is fetched, logged, or sent anywhere.
 
 ## License

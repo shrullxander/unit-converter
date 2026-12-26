@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density, fuel economy, volume flow.
+"""unit-converter: offline CLI for length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density, fuel economy, volume flow, illuminance.
 
 Usage:
     python convert.py <value> <from_unit> <to_unit>
@@ -39,6 +39,8 @@ Examples:
     python convert.py 1 m3/h l/min    -> 1 m3/h = 16.66666667 l/min
     python convert.py 10 gal/min l/min -> 10 gal/min = 37.85411784 l/min
     python convert.py 1 ft3/s l/s     -> 1 ft3/s = 28.31684659 l/s
+    python convert.py 1 fc lux        -> 1 fc = 10.76391042 lux
+    python convert.py 500 lux fc      -> 500 lux = 46.45152 fc
 
 Data units come in two families that must not be mixed up: decimal
 (SI) KB/MB/GB/... are powers of 1000, binary (IEC) KiB/MiB/GiB/...
@@ -60,6 +62,13 @@ is the US gallon (3.785411784 l), like the volume category's "gal"
 — there is no imperial-gallon flow unit. "ft3/s" is the cfs of
 river-flow figures and "ft3/min" the cfm of fan ratings.
 
+Illuminance is its own category (base lux = 1 lumen per square
+metre): "fc" is the foot-candle (1 lumen per square foot, so
+1 fc = 10.763910416709722 lux exactly, from 1 ft = 0.3048 m), "ph"
+the phot (1 lumen per square centimetre = 10,000 lux), and "nx"
+the nox (1 millilux). Luminance units such as the foot-lambert
+are a different quantity and deliberately do not appear here.
+
 Python 3.10+, standard library only, no network access.
 """
 
@@ -67,12 +76,12 @@ import argparse
 import math
 import sys
 
-__version__ = "1.15.0"
+__version__ = "1.16.0"
 
 # Base-unit factors: value in unit * factor = value in base unit.
 # Base units: metre, square metre, kilogram, litre, second, metre/second,
 # byte, pascal, hertz, joule, watt, radian, newton metre,
-# kilogram per cubic metre, cubic metre per second.
+# kilogram per cubic metre, cubic metre per second, lux.
 UNITS = {
     "length": {
         "mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0,
@@ -237,6 +246,22 @@ UNITS = {
         "gal/h": 0.003785411784 / 3600.0,
         "ft3/s": 0.3048 ** 3, "ft3/min": 0.3048 ** 3 / 60.0,
         "in3/s": 0.0254 ** 3,
+    },
+    # Illuminance, base lux (1 lumen per square metre). mlx/klx are
+    # decimal SI scalings. The foot-candle is 1 lumen per square
+    # foot: with 1 ft = 0.3048 m exactly, 1 ft2 = 0.09290304 m2, so
+    # 1 fc = 1/0.09290304 = 10.763910416709722 lux exactly (written
+    # as 1/0.3048**2 so the derivation stays exact and obvious). The
+    # phot is the CGS unit, 1 lumen per square centimetre =
+    # 10,000 lux exactly; the nox is exactly 1 millilux (0.001 lux),
+    # kept as its own unit because low-light specs quote it. The
+    # foot-lambert and stilb are luminance, not illuminance, so
+    # they deliberately do not appear here. Illuminance is its own
+    # category: "lux" does not convert to "m2" or "fc" to "ft".
+    "illuminance": {
+        "lux": 1.0, "fc": 1.0 / 0.3048 ** 2,
+        "mlx": 0.001, "klx": 1000.0,
+        "ph": 10000.0, "nx": 0.001,
     },
 }
 
@@ -623,12 +648,45 @@ ALIASES = {
     "in³/s": "in3/s", "in^3/s": "in3/s",
     "cubicinchpersecond": "in3/s", "cubicinchespersecond": "in3/s",
     "in3persecond": "in3/s",
+    # illuminance (normalise() lower-cases and strips spaces, so
+    # keys are spaceless: "foot candle" lands on "footcandle" and
+    # "lumens per square meter" on "lumenspersquaremeter". Hyphens
+    # are NOT stripped, so "foot-candle" needs its own key, like the
+    # hyphenated "kilowatt-hour" above. "lx" is the SI symbol for
+    # the lux; "lm/m2" spells out its definition, and likewise
+    # "lm/ft2" is the foot-candle and "lm/cm2" the phot. No
+    # foot-lambert alias: that is luminance, not illuminance.)
+    "lx": "lux",
+    "metercandle": "lux", "metrecandle": "lux",
+    "meter-candle": "lux", "metre-candle": "lux",
+    "lm/m2": "lux", "lm/m²": "lux", "lm/m^2": "lux",
+    "lumenpersquaremeter": "lux", "lumenspersquaremeter": "lux",
+    "lumenpersquaremetre": "lux", "lumenspersquaremetre": "lux",
+    "footcandle": "fc", "footcandles": "fc",
+    "foot-candle": "fc", "foot-candles": "fc",
+    "lm/ft2": "fc", "lm/ft²": "fc", "lm/ft^2": "fc",
+    "lumenpersquarefoot": "fc", "lumenspersquarefoot": "fc",
+    "lumenpersquarefeet": "fc", "lumenspersquarefeet": "fc",
+    "millilux": "mlx", "kilolux": "klx",
+    "phots": "ph",
+    "lm/cm2": "ph", "lm/cm²": "ph", "lm/cm^2": "ph",
+    "lumenpersquarecentimeter": "ph",
+    "lumenspersquarecentimeter": "ph",
+    "lumenpersquarecentimetre": "ph",
+    "lumenspersquarecentimetre": "ph",
+    "nox": "nx", "noxes": "nx",
 }
 
 
 def normalise(unit: str) -> str:
     """Lower-case, strip whitespace, resolve aliases to the canonical unit."""
-    u = unit.strip().lower().replace(" ", "")
+    # Remove ALL whitespace, not just the ASCII space: only " " used
+    # to be stripped, so a unit pasted with a tab or a non-breaking
+    # space inside it ("fl\\toz", "square\\u00a0foot") was rejected
+    # as unknown even though the same unit with a plain space
+    # worked. split() with no argument splits on every Unicode
+    # whitespace character, tabs and NBSP included.
+    u = "".join(unit.lower().split())
     if u in TEMP_ALIASES:
         return TEMP_ALIASES[u]
     if u in ALIASES:
@@ -976,7 +1034,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="convert.py",
         description=(
             "Offline unit converter for length, area, weight, volume, "
-            "temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density, fuel economy, and volume flow."
+            "temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density, fuel economy, volume flow, and illuminance."
         ),
     )
     # "value" is deliberately a plain string, NOT type=float: with
@@ -995,7 +1053,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--list-units", nargs="?", const="__all__",
                         default=None, metavar="CATEGORY",
                         help="list units, optionally for one category "
-                             "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density, fuel-economy, volume-flow)")
+                             "(length, area, weight, volume, temperature, time, speed, data, pressure, frequency, energy, power, angle, torque, density, fuel-economy, volume-flow, illuminance)")
     parser.add_argument("--precision", metavar="N", default=None,
                         help="decimal places in the output, 0-15 "
                              "(default: up to 10 significant digits); "
